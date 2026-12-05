@@ -67,7 +67,7 @@
       <a href="tests.html" class="nav-item">
         <span class="nav-icon">◫</span>Entry Tests
       </a>
-      <a href="inquiries.html" class="nav-item"><span class="nav-icon">✉</span>Inquiries <span class="nav-badge" id="inquiries-nav-badge" style="display:none">0</span></a>
+      <a href="inquiries.html" class="nav-item"><span class="nav-icon">⊡</span>Inquiries <span class="nav-badge" id="inquiries-nav-badge" style="display:none">0</span></a>
       <div class="nav-label">Account</div>
       <a href="notifications.html" class="nav-item">
         <span class="nav-icon">◐</span> Notifications
@@ -187,10 +187,32 @@
         <label class="req">Full Name</label>
         <input type="text" class="form-control" id="asm-name" placeholder="Fatima Khan" maxlength="60">
       </div>
-      <div class="form-group">
-        <label class="req">Roll Number</label>
-        <input type="text" class="form-control" id="asm-rollNo" placeholder="MR-24-MDCAT-001" maxlength="20">
-        <span class="field-hint">Letters, digits, - and / only. Must be unique.</span>
+      <div class="form-group" style="grid-column: span 2">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem">
+          <label class="req" style="margin-bottom:0">Institutional Roll Number</label>
+          <div style="display:flex;align-items:center;gap:0.75rem">
+            <span id="asm-roll-status" style="font-size:0.75rem;font-weight:600;font-family:var(--font-mono)"></span>
+            <button type="button" class="btn btn-ghost btn-xs" id="asm-auto-roll-btn" onclick="autoGenerateRollNo()" title="Auto-assign next atomic sequence roll number">
+              Auto-Assign Next
+            </button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:0.5rem">
+          <div style="display:flex;align-items:center;flex:1;background:#fff;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;transition:border-color 0.15s">
+            <span style="padding:0.5rem 0.75rem;background:var(--bg);border-right:1px solid var(--border);font-family:var(--font-mono);font-weight:700;font-size:0.85rem;color:var(--navy);user-select:none">MR-</span>
+            <input type="text" class="form-control" id="asm-rollNo" placeholder="26MDCAT-001" maxlength="17"
+                   oninput="onRollNoInputChange(this.value)"
+                   style="border:none;box-shadow:none;padding:0.5rem 0.75rem;font-family:var(--font-mono);text-transform:uppercase;font-weight:600;letter-spacing:0.02em">
+          </div>
+          <div style="padding:0.45rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);min-width:180px;text-align:center">
+            <div style="font-size:0.65rem;text-transform:uppercase;color:var(--text-light);letter-spacing:0.05em">Permanent ID Preview</div>
+            <div id="asm-roll-preview" style="font-family:var(--font-mono);font-weight:700;font-size:0.85rem;color:var(--navy)">MR-26MDCAT-001</div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--text-light);margin-top:0.35rem">
+          <span>Format: <code style="font-family:var(--font-mono);color:var(--text-mid)">MR-{YY}{TEST}-{SEQ}</code> (e.g. MR-26MDCAT-001)</span>
+          <span id="asm-roll-lock-note" style="display:none;color:var(--text-mid)">Locked on existing student to ensure academic record consistency.</span>
+        </div>
       </div>
       <div class="form-group">
         <label class="req">Email</label>
@@ -285,17 +307,17 @@
     <!-- Add-only, for the same reason as the teacher form: the API never returns
          a stored password, so there is nothing to prefill on edit. -->
     <div id="asm-password-wrap">
-      <div class="form-section-label">Login</div>
+      <div class="form-section-label" id="asm-pw-header">Login Credentials</div>
       <div class="form-group">
-        <label>Temporary Password</label>
+        <label id="asm-pw-label">Temporary Password</label>
         <input type="text" class="form-control" id="asm-password" placeholder="Leave blank to auto-generate" maxlength="72" autocomplete="off">
-        <span class="field-hint">Minimum 6 characters. If blank, one is generated and shown to you once.</span>
+        <span class="field-hint" id="asm-pw-hint">Minimum 8 characters. If left blank on new student, one is auto-generated.</span>
       </div>
     </div>
 
-    <div style="display:flex;gap:0.65rem;justify-content:flex-end;margin-top:1rem">
+    <div style="display:flex;gap:0.65rem;justify-content:flex-end;margin-top:1rem;flex-wrap:wrap">
       <button class="btn btn-ghost btn-sm" onclick="closeAdminStudentModal()">Cancel</button>
-      <button class="btn btn-outline btn-sm" id="atm-reset-btn" onclick="resetCurrentTeacherPassword()" style="display:none">Reset Password</button>
+      <button class="btn btn-outline btn-sm" id="asm-reset-pw-btn" onclick="resetCurrentStudentPassword()" style="display:none">Reset Password</button>
       <button class="btn btn-danger btn-sm" id="asm-delete-btn" onclick="deleteCurrentStudent()" style="display:none">Delete Student</button>
       <button class="btn btn-outline btn-sm" id="asm-fees-btn" onclick="openFeeInstalments()" style="display:none">Fee Instalments</button>
       <button class="btn btn-primary btn-sm" id="asm-save-btn" onclick="saveAdminStudent()">Save</button>

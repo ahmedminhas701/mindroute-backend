@@ -1010,9 +1010,18 @@ tbody tr:hover { background: var(--blue-pale); }
 }
 
 .quiz-opt:hover    { background: var(--blue-pale); border-color: var(--border); }
-.quiz-opt.selected { background: var(--blue-pale2); border-color: var(--blue); }
-.quiz-opt.correct  { background: var(--success-light); border-color: var(--success); color: var(--success); font-weight: 500; }
-.quiz-opt.wrong    { background: var(--danger-light);  border-color: var(--danger);  color: var(--danger); }
+.quiz-opt.selected {
+  background: #EFF6FF !important;
+  border-color: #2563EB !important;
+  box-shadow: 0 0 0 1.5px #2563EB !important;
+}
+.quiz-opt.selected .quiz-opt-label {
+  background: #2563EB !important;
+  color: #FFFFFF !important;
+  border-color: #2563EB !important;
+}
+.quiz-opt.correct  { background: var(--success-light) !important; border-color: var(--success) !important; color: var(--success) !important; font-weight: 500; }
+.quiz-opt.wrong    { background: var(--danger-light) !important;  border-color: var(--danger) !important;  color: var(--danger) !important; }
 
 .quiz-opt-label {
   width: 20px;
@@ -1470,27 +1479,58 @@ tbody tr:hover { background: var(--blue-pale); }
   text-align: center;
   vertical-align: middle;
 }
-.att-sheet-table th:first-child, .att-sheet-table td:first-child {
-  position: sticky;
-  left: 0;
-  background: var(--white);
-  z-index: 2;
-  text-align: left;
-  min-width: 160px;
-}
 .att-sheet-table thead th {
   position: sticky;
   top: 0;
   background: var(--bg);
-  z-index: 3;
+  z-index: 6;
   font-weight: 600;
   font-size: 0.72rem;
   color: var(--text-mid);
   white-space: nowrap;
 }
-.att-sheet-table thead th:first-child {
+/* Pinned columns for sticky horizontal scrolling across many sessions */
+.att-sheet-table th.pin-col-1, .att-sheet-table td.pin-col-1 {
+  position: sticky;
+  left: 0;
+  width: 45px;
+  min-width: 45px;
+  max-width: 45px;
+  background: var(--white);
   z-index: 4;
+  text-align: center;
+}
+.att-sheet-table th.pin-col-2, .att-sheet-table td.pin-col-2 {
+  position: sticky;
+  left: 45px;
+  width: 125px;
+  min-width: 125px;
+  max-width: 125px;
+  background: var(--white);
+  z-index: 4;
+  text-align: left;
+}
+.att-sheet-table th.pin-col-3, .att-sheet-table td.pin-col-3 {
+  position: sticky;
+  left: 170px;
+  width: 175px;
+  min-width: 175px;
+  max-width: 175px;
+  background: var(--white);
+  z-index: 4;
+  text-align: left;
+  box-shadow: 3px 0 6px -2px rgba(0, 0, 0, 0.08);
+}
+.att-sheet-table thead th.pin-col-1,
+.att-sheet-table thead th.pin-col-2,
+.att-sheet-table thead th.pin-col-3 {
+  z-index: 10;
   background: var(--bg);
+}
+.att-sheet-table tbody tr:hover td.pin-col-1,
+.att-sheet-table tbody tr:hover td.pin-col-2,
+.att-sheet-table tbody tr:hover td.pin-col-3 {
+  background: #f8fafc;
 }
 .att-cell-btn {
   width: 28px;
@@ -1614,3 +1654,49 @@ tbody tr:hover { background: var(--blue-pale); }
   cursor: not-allowed;
   pointer-events: none;
 }
+
+.day-card {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.day-card:hover {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  border-color: #cbd5e1;
+}
+.day-class {
+  transition: background-color 0.15s ease;
+}
+.day-class[onclick]:hover,
+.day-class.clickable:hover {
+  background-color: #F1F5F9 !important;
+  cursor: pointer;
+}
+
+/* ── Skeletons & Instant Loading Transitions ── */
+@keyframes mr-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton-card {
+  height: 72px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  background: linear-gradient(90deg, #F8FAFC 25%, #EDF2F7 50%, #F8FAFC 75%);
+  background-size: 200% 100%;
+  animation: mr-shimmer 1.5s infinite;
+  box-shadow: var(--shadow-sm);
+}
+.skeleton-row {
+  height: 28px;
+  margin: 6px 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 50%, #F1F5F9 75%);
+  background-size: 200% 100%;
+  animation: mr-shimmer 1.5s infinite;
+}
+.skeleton-box {
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, #F8FAFC 25%, #EDF2F7 50%, #F8FAFC 75%);
+  background-size: 200% 100%;
+  animation: mr-shimmer 1.5s infinite;
+}
+

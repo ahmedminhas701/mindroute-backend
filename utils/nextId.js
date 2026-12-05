@@ -16,7 +16,7 @@ async function nextId(sequenceName, prefix, width = 3) {
   const doc = await Counter.findOneAndUpdate(
     { _id: sequenceName },
     { $inc: { seq: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
   return prefix + String(doc.seq).padStart(width, '0');
 }

@@ -499,7 +499,144 @@
     return errors;
   }
 
+  function fmtDateShort(v) {
+    if (!v) return '-';
+    var s = String(v);
+    var d = /^\d{4}-\d{2}-\d{2}/.test(s) ? new Date(s.slice(0, 10) + 'T00:00:00') : new Date(s);
+    if (isNaN(d.getTime())) return s;
+    var day = String(d.getDate()).padStart(2, '0');
+    var month = d.toLocaleDateString('en-GB', { month: 'short' });
+    var year = d.getFullYear();
+    return day + '-' + month + '-' + year;
+  }
+
+  /**
+   * Converts unrendered raw LaTeX mathematical markup and symbols (e.g. from LLMs)
+   * into clean, readable Unicode / plain mathematical text.
+   */
+  function formatMathText(str) {
+    if (!str || typeof str !== 'string') return str === null || str === undefined ? '' : String(str);
+    var s = String(str);
+
+    // 1. Remove LaTeX equation delimiters: $$...$$, $...$, \(...\), \[...\]
+    s = s.replace(/\$\$([^$]+)\$\$/g, '$1')
+         .replace(/\$([^$]+)\$/g, '$1')
+         .replace(/\\\[([\s\S]*?)\\\]/g, '$1')
+         .replace(/\\\(([\s\S]*?)\\\)/g, '$1');
+
+    // 2. Fractions: \frac{a}{b} or \dfrac{a}{b} -> (a)/(b)
+    while (/\\(?:d?frac)\{([^{}]+)\}\{([^{}]+)\}/.test(s)) {
+      s = s.replace(/\\(?:d?frac)\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
+    }
+
+    // 3. Definite integrals & integrals: \int_{-\pi}^{\pi} or \int_{a}^{b}
+    s = s.replace(/\\int_\{([^{}]+)\}\^\{([^{}]+)\}/g, function(m, a, b) {
+      return '∫[' + formatMathText(a) + ' to ' + formatMathText(b) + '] ';
+    });
+    s = s.replace(/\\int\^\{([^{}]+)\}_\{([^{}]+)\}/g, function(m, b, a) {
+      return '∫[' + formatMathText(a) + ' to ' + formatMathText(b) + '] ';
+    });
+    s = s.replace(/\\int_([^\s^]+)\^([^\s^]+)/g, function(m, a, b) {
+      return '∫[' + formatMathText(a) + ' to ' + formatMathText(b) + '] ';
+    });
+    s = s.replace(/\\int\b/g, '∫ ');
+    s = s.replace(/\\iint\b/g, '∬ ');
+    s = s.replace(/\\iiint\b/g, '∭ ');
+    s = s.replace(/\\oint\b/g, '∮ ');
+
+    // 4. Sums, products, and limits
+    s = s.replace(/\\sum_\{([^{}]+)\}\^\{([^{}]+)\}/g, function(m, a, b) {
+      return '∑[' + formatMathText(a) + ' to ' + formatMathText(b) + '] ';
+    });
+    s = s.replace(/\\sum\b/g, '∑ ');
+    s = s.replace(/\\prod_\{([^{}]+)\}\^\{([^{}]+)\}/g, function(m, a, b) {
+      return '∏[' + formatMathText(a) + ' to ' + formatMathText(b) + '] ';
+    });
+    s = s.replace(/\\prod\b/g, '∏ ');
+    s = s.replace(/\\lim_\{([^{}]+)\}/g, function(m, a) {
+      return 'lim[' + formatMathText(a) + '] ';
+    });
+
+    // 5. Roots: \sqrt[n]{x} -> ⁿ√(x), \sqrt{x} -> √(x)
+    s = s.replace(/\\sqrt\[([^{}\]]+)\]\{([^{}]+)\}/g, '($1)√($2)');
+    s = s.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
+
+    // 6. Greek letters
+    var greek = {
+      pi: 'π', Theta: 'Θ', theta: 'θ', Alpha: 'Α', alpha: 'α',
+      Beta: 'Β', beta: 'β', Gamma: 'Γ', gamma: 'γ', Delta: 'Δ', delta: 'δ',
+      epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', lambda: 'λ', Lambda: 'Λ',
+      mu: 'μ', nu: 'ν', xi: 'ξ', rho: 'ρ', sigma: 'σ', Sigma: 'Σ',
+      tau: 'τ', phi: 'φ', varphi: 'φ', Phi: 'Φ', chi: 'χ', psi: 'ψ', Psi: 'Ψ',
+      omega: 'ω', Omega: 'Ω'
+    };
+    for (var k in greek) {
+      if (Object.prototype.hasOwnProperty.call(greek, k)) {
+        s = s.replace(new RegExp('\\\\' + k + '(?![a-zA-Z])', 'g'), greek[k]);
+      }
+    }
+
+    // 7. Math symbols & operators
+    s = s.replace(/\\pm\b/g, '±')
+         .replace(/\\mp\b/g, '∓')
+         .replace(/\\times\b/g, '×')
+         .replace(/\\div\b/g, '÷')
+         .replace(/\\cdot\b/g, '·')
+         .replace(/\\degree\b/g, '°')
+         .replace(/\^\\circ\b/g, '°')
+         .replace(/\\circ\b/g, '°')
+         .replace(/\\leq?\b/g, '≤')
+         .replace(/\\geq?\b/g, '≥')
+         .replace(/\\neq?\b/g, '≠')
+         .replace(/\\approx\b/g, '≈')
+         .replace(/\\infty\b/g, '∞')
+         .replace(/\\propto\b/g, '∝')
+         .replace(/\\to\b|\\rightarrow\b/g, '→')
+         .replace(/\\leftarrow\b/g, '←')
+         .replace(/\\Rightarrow\b/g, '⇒')
+         .replace(/\\Leftarrow\b/g, '⇐')
+         .replace(/\\partial\b/g, '∂')
+         .replace(/\\nabla\b/g, '∇');
+
+    // 8. Trig / standard functions with powers: \sin^5(x) -> sin⁵(x)
+    var supMap = { '0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹','-':'⁻','+':'⁺','n':'ⁿ' };
+    function toSup(strVal) {
+      return strVal.split('').map(function(c) { return supMap[c] || c; }).join('');
+    }
+
+    s = s.replace(/\\(sin|cos|tan|sec|csc|cot|ln|log|sinh|cosh|tanh)\^\{?([0-9n+-]+)\}?/g, function(m, fn, p) {
+      return fn + toSup(p);
+    });
+    s = s.replace(/\\(sin|cos|tan|sec|csc|cot|ln|log|exp|arcsin|arccos|arctan)\b/g, '$1');
+
+    // 9. Superscripts: x^2 or x^{2}
+    s = s.replace(/\^\{?([0-9n+-]+)\}?/g, function(m, p) {
+      return toSup(p);
+    });
+
+    // 10. Text / formatting macros: \text{abc} -> abc
+    s = s.replace(/\\(?:text|mathrm|mathbf|mathit)\{([^{}]+)\}/g, '$1');
+    s = s.replace(/\\left([(\[{|])/g, '$1').replace(/\\right([)\]}|])/g, '$1');
+    s = s.replace(/\\(?:quad|qquad|,|;|:)/g, ' ');
+
+    // 11. Clean remaining stray backslashes before plain letters
+    s = s.replace(/\\([a-zA-Z]+)/g, '$1');
+
+    // 12. Normalize whitespace
+    s = s.replace(/[ \t]+/g, ' ').trim();
+    return s;
+  }
+
+  if (typeof root !== 'undefined') {
+    root.fmtDateShort = fmtDateShort;
+    root.formatMathText = formatMathText;
+    root.cleanMath = formatMathText;
+  }
+
   return {
+    fmtDateShort: fmtDateShort,
+    formatMathText: formatMathText,
+    cleanMath: formatMathText,
     // primitives
     normalizePhone: normalizePhone,
     normalizeCNIC: normalizeCNIC,

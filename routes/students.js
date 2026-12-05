@@ -163,17 +163,46 @@ router.get('/options', restrictTo('admin', 'teacher'), (req, res) => {
   });
 });
 
-// GET /api/students/next-roll?test=MDCAT - preview auto-generated roll number
+// Atomically increments and hands out the next unique roll number following MR-{YY}{TEST}-{SEQ}
+async function generateNextRollNo(entryTest, batchName) {
+  const Counter = require('../models/Counter');
+  const yearFull = new Date().getFullYear();
+  const yearShort = String(yearFull).slice(-2);
+  let testKey = String(entryTest || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!testKey && batchName) {
+    const b = await Batch.findOne({ name: batchName }).lean();
+    if (b && b.entryTest) testKey = b.entryTest.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+  if (!testKey) testKey = 'MDCAT';
+
+  const counterDoc = await Counter.findOneAndUpdate(
+    { _id: `roll_${yearShort}_${testKey}` },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after' }
+  );
+  const nextSeq = String(counterDoc.seq).padStart(3, '0');
+  return `MR-${yearShort}${testKey}-${nextSeq}`;
+}
+
+// GET /api/students/next-roll?test=MDCAT&batch=... - preview auto-generated roll number
 router.get('/next-roll', restrictTo('admin'), async (req, res) => {
   try {
     const Counter = require('../models/Counter');
     const yearFull = new Date().getFullYear();
     const yearShort = String(yearFull).slice(-2);
-    const testKey = String(req.query.test || 'MDCAT').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MDCAT';
+    let testKey = String(req.query.test || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!testKey && req.query.batch) {
+      const b = await Batch.findOne({ name: req.query.batch }).lean();
+      if (b && b.entryTest) testKey = b.entryTest.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    }
+    if (!testKey) testKey = 'MDCAT';
+
     const counterDoc = await Counter.findById(`roll_${yearShort}_${testKey}`).lean();
     const nextSeq = String((counterDoc ? counterDoc.seq : 0) + 1).padStart(3, '0');
+    const rollNo = `MR-${yearShort}${testKey}-${nextSeq}`;
     res.json({
-      rollNo: `MR-${yearShort}${testKey}-${nextSeq}`,
+      rollNo,
+      nextRollNo: rollNo,
       year: yearFull,
       test: testKey,
     });
@@ -220,6 +249,15 @@ router.post('/', restrictTo('admin'), async (req, res) => {
   }
 
   if (!(await resolveBatchOr400(res, values))) return;
+
+  // Auto-assign next guaranteed unique roll number if blank
+  if (!values.rollNo || values.rollNo.trim() === '') {
+    values.rollNo = await generateNextRollNo(values.entryTest, values.batch);
+  } else {
+    let clean = values.rollNo.trim().toUpperCase();
+    if (!clean.startsWith('MR-')) clean = 'MR-' + clean;
+    values.rollNo = clean;
+  }
 
   // Check both collections up front so the admin gets a readable message
   // instead of a raw E11000.
@@ -291,6 +329,14 @@ router.put('/:id', restrictTo('admin'), async (req, res) => {
   if (!values) return;
   if (!(await resolveBatchOr400(res, values))) return;
 
+  if (values.rollNo) {
+    let clean = values.rollNo.trim().toUpperCase();
+    if (!clean.startsWith('MR-')) clean = 'MR-' + clean;
+    values.rollNo = clean;
+  } else {
+    delete values.rollNo;
+  }
+
   try {
     const existing = await Student.findOne({ id: req.params.id });
     if (!existing) return res.status(404).json({ message: 'Student not found.' });
@@ -347,6 +393,17 @@ router.put('/:id', restrictTo('admin'), async (req, res) => {
       await User.updateOne({ email: existing.email }, { $set: { name: existing.name } });
     }
 
+    // Admin password update if supplied
+    const newPw = typeof req.body.password === 'string' ? req.body.password.trim() : (typeof req.body.newPassword === 'string' ? req.body.newPassword.trim() : '');
+    if (newPw) {
+      if (newPw.length < 8) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+      }
+      const bcrypt = require('bcryptjs');
+      const hashed = await bcrypt.hash(newPw, 10);
+      await User.updateOne({ email: existing.email }, { $set: { password: hashed } });
+    }
+
     // Batch changes are applied through the shared helper so the batch roster,
     // the old batch's courses and the new batch's courses all stay consistent.
     // It is idempotent, so calling it on every edit that includes `batch` also
@@ -385,16 +442,29 @@ router.delete('/:id', restrictTo('admin'), async (req, res) => {
   }
 });
 
-// POST /api/teachers/:id/reset-password — admin issues a new temporary password.
+// POST /api/students/:id/reset-password — admin resets student password or issues a new temporary password
 router.post('/:id/reset-password', restrictTo('admin'), async (req, res) => {
   try {
-    const teacher = await Teacher.findOne({ id: req.params.id }, { email: 1 }).lean();
-    if (!teacher) return res.status(404).json({ message: 'Teacher not found.' });
-    const { tempPassword } = await createUserAccount.resetPassword(teacher.email);
-    res.json({ email: teacher.email, tempPassword });
+    const student = await Student.findOne({ id: req.params.id }, { email: 1, name: 1, id: 1 }).lean();
+    if (!student) return res.status(404).json({ message: 'Student not found.' });
+
+    let newPassword = (typeof req.body.password === 'string' && req.body.password.trim()) || '';
+    if (newPassword) {
+      if (newPassword.length < 8) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters.' });
+      }
+      const bcrypt = require('bcryptjs');
+      const hashed = await bcrypt.hash(newPassword, 10);
+      const resUpdate = await User.updateOne({ email: student.email }, { $set: { password: hashed } });
+      if (!resUpdate.matchedCount) return res.status(404).json({ message: 'Login account for this student not found.' });
+      return res.json({ email: student.email, tempPassword: newPassword, message: 'Password updated successfully.' });
+    }
+
+    const { tempPassword } = await createUserAccount.resetPassword(student.email);
+    res.json({ email: student.email, tempPassword, message: 'Temporary password generated.' });
   } catch (err) {
-    console.error('POST /teachers/:id/reset-password failed:', err);
-    res.status(400).json({ message: 'Could not reset the password. The login account may be missing.' });
+    console.error('POST /students/:id/reset-password failed:', err);
+    res.status(400).json({ message: 'Could not reset the student password. The login account may be missing.' });
   }
 });
 
@@ -492,8 +562,12 @@ router.patch('/:id/assignments/:assignmentId/submit', restrictTo('student'), upl
     }
 
     if (assign.approved) {
-      discardUpload();
-      return res.status(409).json({ message: 'This assignment has already been graded and approved, so it can no longer be changed.' });
+      const pct = assign.totalMarks > 0 ? (assign.marks / assign.totalMarks) * 100 : 100;
+      const isLow = pct < 60 || assign.grade === 'F';
+      if (!isLow) {
+        discardUpload();
+        return res.status(409).json({ message: 'This assignment has already been graded and approved, so it can no longer be changed.' });
+      }
     }
 
     assign.submitted = true;
@@ -568,7 +642,16 @@ router.patch('/:id/assignments/:assignmentId/approve', restrictTo('teacher', 'ad
     }
     assign.approved = true;
     await student.save();
-    await notifyStudents([student.id], { type: 'change', title: 'Assignment graded', body: `"${assign.title}": ${assign.marks}/${assign.totalMarks}${assign.grade ? ' (' + assign.grade + ')' : ''}.` });
+    const pct = assign.totalMarks > 0 ? Math.round((assign.marks / assign.totalMarks) * 100) : 100;
+    const isLow = pct < 60 || assign.grade === 'F';
+    const notifBody = isLow
+      ? `"${assign.title}": ${assign.marks}/${assign.totalMarks}${assign.grade ? ' (' + assign.grade + ')' : ''}. Score is below 60%. Please review teacher feedback and you may re-submit.`
+      : `"${assign.title}": ${assign.marks}/${assign.totalMarks}${assign.grade ? ' (' + assign.grade + ')' : ''}.`;
+    await notifyStudents([student.id], {
+      type: 'grade',
+      title: isLow ? 'Assignment Graded - Low Score (Re-attempt Allowed)' : 'Assignment graded',
+      body: notifBody,
+    });
     res.json(assign);
   } catch (err) {
     console.error('PATCH approve failed:', err);
@@ -613,8 +696,10 @@ router.post('/:id/quiz-scores', restrictTo('student'), async (req, res) => {
       subject: found.course.subject,
       topicId,
       courseId: found.course.id,
-      score: existing ? Math.max(existing.score, score) : score,   // best attempt counts
+      score: score, // Latest attempt marks used
       total: quiz.questions.length,
+      latestScore: score,
+      bestScore: existing && typeof existing.score === 'number' ? Math.max(existing.score, score) : score,
       attemptNum: used + 1,
       date: new Date().toISOString().slice(0, 10),
       feedback: existing ? existing.feedback : '',
@@ -632,35 +717,56 @@ router.post('/:id/quiz-scores', restrictTo('student'), async (req, res) => {
 router.post('/:id/quiz-scores/ai-retry', restrictTo('student'), async (req, res) => {
   try {
     const student = await Student.findOne({ id: req.params.id });
-    if (!student || student.email !== req.user.email) return res.status(403).json({ message: 'Not your record.' });
+    if (!student || student.email.toLowerCase() !== (req.user.email || '').toLowerCase()) return res.status(403).json({ message: 'Not your record.' });
 
     const courseId = Number(req.body.courseId);
-    if (!Number.isInteger(courseId) || !(student.enrolledCourseIds || []).includes(courseId)) {
-      return res.status(403).json({ message: 'You are not enrolled in that course.' });
-    }
-    const course = await Course.findOne({ id: courseId }, { subject: 1 }).lean();
+    const course = await Course.findOne({ id: courseId }).lean();
     if (!course) return res.status(404).json({ message: 'Course not found.' });
 
-    const used = student.quizScores.filter(q => q.isAIRetry && q.courseId === courseId).length;
-    if (used >= MAX_AI_ATTEMPTS) return res.status(409).json({ message: 'No practice attempts remaining for this course.' });
+    const isEnrolled = (student.enrolledCourseIds || []).some(cid => Number(cid) === courseId) ||
+      (student.batch && (student.batch === course.batchId || student.batch === (await Batch.findOne({ id: course.batchId }).lean())?.name));
+    if (!isEnrolled) {
+      return res.status(403).json({ message: 'You are not enrolled in that course.' });
+    }
+
+    const topicId = req.body.topicId ? String(req.body.topicId).trim() : null;
+    let topicTitle = req.body.topicTitle || req.body.topic;
+    if (!topicTitle && topicId) {
+      (course.weeks || []).forEach(w => {
+        (w.topics || []).forEach(t => {
+          if (t.id === topicId) topicTitle = t.title;
+        });
+      });
+    }
+    if (!topicTitle) topicTitle = `Topic Practice - ${course.subject}`;
 
     const totalR = V.toInt(req.body.total, { label: 'Total', min: 1, max: 20 });
     if (!totalR.ok) return res.status(400).json({ message: totalR.error });
     const scoreR = V.toInt(req.body.score, { label: 'Score', min: 0, max: totalR.value });
     if (!scoreR.ok) return res.status(400).json({ message: scoreR.error });
 
+    const existingForTopic = student.quizScores.filter(q => (topicId && q.topicId === topicId) || q.topic === topicTitle);
+    if (existingForTopic.some(q => q.attemptNum >= 2)) {
+      return res.status(400).json({ message: 'All attempts have already been completed for this topic.' });
+    }
+    const previousAttempt = existingForTopic.find(q => q.attemptNum === 1 || !q.attemptNum);
+    if (previousAttempt && previousAttempt.total > 0 && Math.round(previousAttempt.score / previousAttempt.total * 100) >= 60) {
+      return res.status(400).json({ message: 'You have already passed this topic with 60% or higher. Re-attempt is not permitted.' });
+    }
+    const attemptNum = 2;
+
     const entry = {
-      id: 'ai_' + Date.now() + Math.random().toString(36).slice(2, 6),
-      topic: `AI Practice - ${esc(course.subject)}`,
+      id: 'ai_' + (topicId ? topicId.replace(/[^a-z0-9]/gi, '_') + '_' : '') + Date.now(),
+      topic: topicTitle,
       subject: course.subject,
-      topicId: null,
+      topicId: topicId,
       courseId,
       score: scoreR.value,
       total: totalR.value,
       date: new Date().toISOString().slice(0, 10),
-      feedback: `AI-generated practice quiz, attempt ${used + 1}`,
+      feedback: `Attempt ${attemptNum}: ${scoreR.value}/${totalR.value} (${Math.round(scoreR.value / totalR.value * 100)}%)`,
       isAIRetry: true,
-      attemptNum: used + 1,
+      attemptNum: attemptNum,
     };
     student.quizScores.push(entry);
     await student.save();

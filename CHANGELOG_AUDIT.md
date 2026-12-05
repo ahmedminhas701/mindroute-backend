@@ -377,3 +377,133 @@ The project is **ready for client handover and production deployment**. Below is
 ### Bug Fix: Missing `fmtDateShort` Helper
 - **Issue**: Teacher attendance sheet threw `fmtDateShort is not defined` when formatting lecture date headers in the attendance matrix.
 - **Fix**: Added `fmtDateShort(v)` to `public/js/app.js` returning standard formatted dates (e.g. `08-Nov-2026` or `19-Aug-2026`) matching the FAST-NUCES Flex portal style.
+
+## [2026-11-08] - Attendance Authorization Fix, Matrix Scalability, Standardized Roll Numbers & Anti-AI UI Polish
+
+### 1. Student Attendance Route Authorization Fix (403 Resolved)
+- **Root Cause**: In routes/attendance.js, Express matched GET /api/attendance/my-course/:courseId against the wildcard /:courseId/:date route because regex-tagged routes failed in Express 5 router dispatching. Since /:courseId/:date was restricted to admin/teacher, student Ahmed received HTTP 403 "Not authorized for this action."
+- **Fix**: Cleaned route ordering so router.get("/my-course/:courseId", restrictTo("student", "admin", "teacher"), ...) precedes router.get("/:courseId/:date", restrictTo("admin", "teacher"), ...). Standardized route paths without problematic regex syntax.
+- **Verification**: Tested supertest query for Ahmed (Student) on /api/attendance/my-course/4; returns status 200 with full lecture records (L1: present, L2: absent, percentage: 50%, isShortage: true).
+
+### 2. Teacher Attendance Matrix Dynamic Scalability (Pinned Sticky Columns & Jump Controls)
+- **Horizontal & Vertical Matrix Pinning**: In public/css/styles.css and public/js/app.js (renderTeacherAttendanceMatrixTable), added pinned sticky styles for student identifiers:
+  - Column 1 (#): position: sticky; left: 0; width: 45px; background: #fff; z-index: 4;
+  - Column 2 (Roll No): position: sticky; left: 45px; width: 125px; background: #fff; z-index: 4;
+  - Column 3 (Student Name): position: sticky; left: 170px; width: 175px; background: #fff; z-index: 4; box-shadow: 3px 0 6px -2px rgba(0,0,0,0.08);
+  - Table Header (thead th): position: sticky; top: 0; background: var(--bg); z-index: 6; (top-left headers elevated to z-index: 10).
+- **Session Navigation Tools**: Added "Jump to Latest Session" and "First Session" controls allowing teachers to smoothly navigate between session 1 and session 50+.
+- **Session Range Limits**: Added quick view limit toggles: All, Last 15 Sessions, Last 30 Sessions for snappy focus on current lectures without DOM lag.
+
+### 3. Automated Collision-Proof Roll Number Generation (MR-{YY}{TEST}-{SEQ})
+- **Institutional Rule**: Standardized format MR-{YY}{TEST}-{SEQ} (e.g. MR-26MDCAT-001, MR-26ECAT-001). Sequence counter maintained atomically in MongoDB (Counter model) keyed by roll_{yearShort}_{testKey}.
+- **Backend Auto-Assignment**: In routes/students.js (POST /api/students), if roll number is left blank, the server automatically generates and atomically increments the sequence counter. If entered manually, it enforces the MR- prefix, validates format, and checks uniqueness.
+- **Admin Modal UI Enhancement**: In public/Admin/students.html and public/js/app.js (openAdminStudentModal, validateRollNoLive, autoGenerateRollNo):
+  - Added a persistent locked MR- prefix badge that never disappears.
+  - Added a dedicated "Permanent ID Preview" card (MR-26MDCAT-001).
+  - Added an "Auto-Assign Next" sequence button.
+  - Added real-time collision detection and format feedback against the loaded student directory.
+  - Bound syncEntryTestFromBatch to refresh the roll number preview automatically when selecting or changing batches.
+  - Locked the roll number field on existing student edits (asm-roll-lock-note) to preserve academic record immutability.
+
+### 4. Anti-AI Styling & Institutional UI/UX Polish
+- Replaced course purple option #7c3aed with institutional Navy #0D1B4B in public/Admin/courses.html.
+- Replaced platform-variable envelope icon in admin navigation with geometric glyph across all 7 admin pages, ensuring consistent monochromatic rendering.
+- Replaced unicode checkmark in student curriculum panel with clear institutional text: "Click to mark complete".
+- Scanned public assets: 0 platform emojis and 0 neon AI purple/indigo gradients remain across all HTML/CSS/JS files.
+
+### 5. Automated Regression Test Suite
+- Ran full test suite (node testRunner.js): All 11 test suites passed successfully (11/11).
+
+---
+
+## [2026-11-14] - AI Quiz Generation (Attempt 2 Engine), Dynamic Curriculum Auto-Completion, Schedule Meeting Links & Low Assignment Score Alerts
+
+### 1. AI Quiz Re-attempt Generation & Strict 2-Attempt Policy
+- **AI Quiz Engine (`utils/aiQuizGenerator.js`)**:
+  - Implemented `generateAIQuizQuestions` supporting external AI APIs (Gemini 1.5 Flash via `GEMINI_API_KEY` or OpenAI via `AI_API_KEY` / `OPENAI_API_KEY`).
+  - Implemented high-yield fallback question engine tailored to Pakistani entrance tests (MDCAT, ECAT, BCAT, NTS) spanning Biology, Mathematics, Physics, Chemistry, and Analytical Reasoning.
+  - Guarantees generation of at least 10 unique, non-duplicate MCQs with 4 distinct options, correct answer indices, and explanatory rationale. Questions from Attempt 1 are explicitly checked and excluded so students never face the exact same questions on re-attempts.
+  - Implemented `generateAIStudyNotes`: produces structured conceptual reviews, high-yield pitfall warnings, and test-taking tactical tips.
+- **Backend Quiz Routes (`routes/quizzes.js`, `routes/courses.js`)**:
+  - `GET /api/quizzes/:id/study-notes`: Returns structured review guide before Attempt 2.
+  - `POST /api/quizzes/:id/generate-ai-reattempt`: Generates 10 new MCQs for Attempt 2.
+  - `POST /api/quizzes/:id/attempt`:
+    - Strict 2-attempt limit: attempts capped at 2 (`attemptNum <= 2`). Attempt 3 is rejected with HTTP 403 Forbidden.
+    - Evaluates Attempt 2 against the AI-generated questions and records `isAIRetry: true`.
+    - Returns `attemptNum` and `attemptsRemaining`.
+  - Added curriculum topic equivalents: `POST /api/courses/:id/topics/:topicId/generate-ai-quiz` and `GET /api/courses/:id/topics/:topicId/study-notes`.
+- **Frontend Student & Teacher Quiz UI (`public/js/app.js`)**:
+  - In course detail curriculum view (`renderCourseDetail`):
+    - Initial attempt (Attempt 1): Displays teacher's published questions.
+    - After Attempt 1: Displays Attempt 1 score, "📘 Study Topic with AI Tutor", and "✨ Start Attempt 2 with AI (10 New MCQs)".
+    - After Attempt 2: Displays "Assessment Complete" badge with best score permanently preserved; further attempts locked.
+  - In standalone course quizzes (`loadStudentCourseQuizzes`):
+    - Re-attempts trigger `openQuizStudyModal` and `startAIReattemptRunner` with 10 fresh AI questions.
+    - When 2 attempts used, displays "Completed (2/2)" with review-only mode.
+  - In Teacher Course Editor (`openQuizEditor`):
+    - Fixed `content.questions` array initialization so adding questions never throws `Cannot read properties of undefined (reading 'push')`.
+    - Added "✨ AI Generate 10 MCQs" button allowing teachers to auto-generate 10 curated MCQs directly into the topic quiz.
+
+### 2. Curriculum Topic Auto-Completion ("Mark Done") Logic
+- **Automated Completion Rules (`public/js/app.js` `isTopicDone`)**:
+  - Informational topics (containing only notes, videos, or external links without assignments or quizzes) are automatically marked as completed.
+  - Assessment topics:
+    - If a topic holds an assignment, it is marked completed automatically once the student submits the assignment (`submitted === true`).
+    - If a topic holds a quiz, it is marked completed automatically once the student attempts the quiz.
+    - If a topic holds both, both conditions must be fulfilled.
+  - Instant live progress recalculation updates the week counters, progress track, and topic checkmark.
+
+### 3. Low Assignment Marks Notification & Re-submission
+- **Low Score Alert (`routes/students.js`)**:
+  - When a teacher approves an assignment grade with marks below 60% (or letter grade 'F'), the system dispatches an alert notification: `"Score is below 60%. Please review teacher feedback and you may re-submit."`
+- **Re-submission Permitted (`routes/students.js` `PATCH /:id/assignments/:assignmentId/submit`)**:
+  - If an assignment was approved with low marks (< 60% or 'F'), the student is permitted to re-submit updated work without triggering HTTP 409 Conflict.
+
+### 4. Schedule Meeting Link Editing & Clickable Cards with Copy Button
+- **Teacher Schedule Editing (`public/Teacher/schedule.html`, `public/js/app.js`, `routes/schedule.js`)**:
+  - Added `#acm-link-group` and `#acm-link` input in the Add/Edit Class modal.
+  - `editClass(idx)` restores the meeting link from `r.link` (or URL in `room`).
+  - `submitAddClass()` captures `#acm-link` and passes `link` in payload without reference errors.
+- **Student Schedule & Dashboard Cards (`public/js/app.js` `renderDayClasses`, `renderSchedule`)**:
+  - If a meeting link exists, clicking the card directly opens the online meeting in a new tab (`window.open`).
+  - Displays truncated meeting URL preview on the card (`🔗 https://meet.google.com/...`).
+  - Added a dedicated "📋 Copy Link" button with clipboard fallback (`copyScheduleMeetingLink`) that copies the URL and triggers a confirmation toast without bubbling to card click.
+
+### 5. Attendance Summary & Percentage Bar Polish
+- **Registered Subjects Guarantee (`utils/recomputeAttendance.js`)**:
+  - Initialized `bySubject` with all enrolled courses from `student.enrolledCourseIds` so every enrolled subject is permanently displayed in the attendance summary table, even with 0 lectures held.
+- **Percentage Bar UI (`public/Student/attendance.html`, `public/js/app.js`)**:
+  - High-contrast slate container with dynamic status badges (`Eligible`, `Low`, `Critical`, or `Not Started`).
+
+### 6. Automated Integration Verification Suite
+- Created `tests/integration/new_features_verification.test.js`:
+  - 9 automated end-to-end integration checks covering quiz creation, study notes, 10-MCQ AI generation, attempt 1 submission, attempt 2 AI submission, attempt 3 HTTP 403 rejection, online schedule meeting links, low assignment mark notification & re-submission, and attendance subject retention.
+- Ran full test suite (`node testRunner.js`): All 12 test suites passed successfully (12/12).
+
+### 7. Phase 7: Automated Progression, Multi-Topic Study Notes PDF, Institutional Filters & Client Guides (Nov 14, 2026)
+- **Automated Topic Progression (Zero Manual Student Ticking)**:
+  - In `public/js/app.js` (`renderCourseDetail`), removed `onclick="toggleDone(...)"` from `.topic-check`; it is now a read-only progress indicator with clear tooltip guidance.
+  - In `public/Student/course-detail.html`, updated header label from "Click to mark complete" to "Auto-completed as you progress".
+  - In `isTopicDone()`, topics with only notes/video/link are automatically marked completed upon viewing; topics containing quizzes or assignments are automatically marked completed only after the assignment is submitted and the quiz is attempted.
+  - Topics where the student scored < 70% in quiz evaluation display an "Improvement Needed" badge on the course page and performance page with a direct navigation link.
+- **Emoji Removal & Visual Parity**:
+  - Replaced all emojis and informal platform icons across modals and cards with clean, institutional typography.
+  - Synchronized Attempt 1 and Attempt 2 quiz layouts, typography, and option styling. Fixed inline style conflict so `.quiz-opt.selected` renders with high contrast and blue indicator fill.
+- **Teacher Schedule Interactive Cards**:
+  - Teacher schedule cards are now directly clickable to launch the class meeting URL in a new tab.
+  - Included a dedicated "Copy Link" button and an "Edit" button to modify rooms, timings, or meeting URLs.
+- **Performance Page Real Topic Naming**:
+  - Updated `POST /api/students/:id/quiz-scores/ai-retry` and `submitTopicAIReattempt()` to pass and store the genuine topic name, `topicId`, and `attemptNum: 2`. Performance reports now display the actual topic name (e.g., "Differentiation") and an "Attempt 2" badge.
+- **Multi-Topic AI Study Modal & PDF Download**:
+  - Upgraded AI Study Modal to support multi-topic selection with checklist, "Select All", and "Clear All" controls.
+  - Added `POST /api/courses/:id/study-notes/pdf` which streams an institutional study guide PDF generated using `pdfkit`.
+- **Advanced Courses & Batches Page Filters**:
+  - Admin Courses: Search title, filter by Subject, Teacher, Batch, and Curriculum Status.
+  - Teacher Courses: Search title, filter by Subject and Batch.
+  - Student Courses: Search title, filter by Subject and Progress Status.
+  - Admin Batches: Search batch name, filter by Test Type and Status.
+- **Mongoose Modernization**:
+  - Replaced deprecated `{ new: true }` with `{ returnDocument: 'after' }` across `routes/attendance.js`, `routes/students.js`, and `utils/nextId.js`.
+- **Institutional Client PDF Guides Generated**:
+  - `MindRoute_Technical_Architecture_Guide.pdf`
+  - `MindRoute_LMS_Complete_System_and_Features_Guide.pdf`

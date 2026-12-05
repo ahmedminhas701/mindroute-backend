@@ -112,11 +112,19 @@
 
       <!-- Matrix Table Card -->
       <div class="card" id="teacher-attendance-matrix-wrap" style="padding:0;overflow:hidden">
-        <div style="padding:0.85rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg)">
+        <div style="padding:0.85rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;background:var(--bg)">
           <div style="font-size:0.8rem;color:var(--text-mid)">
             Click any cell to cycle status: <strong style="color:var(--success)">P (Present)</strong> &rarr; <strong style="color:var(--danger)">A (Absent)</strong> &rarr; <strong style="color:var(--warning)">L (Late)</strong>. Changes update student percentages in real-time.
           </div>
-          <span style="font-size:0.75rem;color:var(--text-light);font-family:var(--font-mono)">FAST-NUCES Flex Grid</span>
+          <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost btn-xs" onclick="jumpToAttendanceStart()">&larr; First Session</button>
+            <button type="button" class="btn btn-navy btn-xs" onclick="jumpToAttendanceLatest()">Jump to Latest &rarr;</button>
+            <div style="display:inline-flex;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;margin-left:0.35rem">
+              <button type="button" class="btn btn-ghost btn-xs session-filter-btn active" id="btn-filter-all" onclick="setSessionViewLimit('all')" style="padding:2px 8px;font-size:0.7rem">All</button>
+              <button type="button" class="btn btn-ghost btn-xs session-filter-btn" id="btn-filter-15" onclick="setSessionViewLimit(15)" style="padding:2px 8px;font-size:0.7rem">Last 15</button>
+              <button type="button" class="btn btn-ghost btn-xs session-filter-btn" id="btn-filter-30" onclick="setSessionViewLimit(30)" style="padding:2px 8px;font-size:0.7rem">Last 30</button>
+            </div>
+          </div>
         </div>
         <div id="teacher-attendance-matrix-container" style="overflow-x:auto;max-height:65vh">
           <div style="text-align:center;padding:3rem;color:var(--text-light)">Select a course above to load the attendance sheet.</div>

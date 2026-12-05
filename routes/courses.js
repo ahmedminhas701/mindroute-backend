@@ -11,6 +11,7 @@ const V = require('../utils/validate');
 const { resolveSubjectsOr400 } = require('../utils/subjects');
 const { teacherForSubject, enrollStudentsInBatchCourses } = require('../utils/courseSync');
 const { notifyStudents, notifyTeacher, notifyCourseStudents } = require('../utils/notify');
+const { generateAIQuizQuestions, generateAIStudyNotes } = require('../utils/aiQuizGenerator');
 const esc = s => String(s == null ? '' : s);
 
 router.use(protect);
@@ -624,6 +625,250 @@ router.put('/:id/weeks/:wi/topics/:ti/contents/:ci/questions', restrictTo('admin
   } catch (err) {
     console.error('PUT questions failed:', err);
     res.status(400).json({ message: 'Failed to save the questions.' });
+  }
+});
+
+// POST /api/courses/:id/topics/:topicId/generate-ai-quiz - generate 10 fresh MCQs for 2nd attempt
+router.post('/:id/topics/:topicId/generate-ai-quiz', async (req, res) => {
+  try {
+    const course = await loadCourse(res, req.params.id);
+    if (!course) return;
+
+    let targetTopic = null;
+    let existingQuestions = [];
+    (course.weeks || []).forEach(w => {
+      (w.topics || []).forEach(t => {
+        if (t.id === req.params.topicId) {
+          targetTopic = t;
+          (t.contents || []).forEach(c => {
+            if (c.type === 'quiz' && Array.isArray(c.questions)) {
+              existingQuestions.push(...c.questions);
+            }
+          });
+        }
+      });
+    });
+
+    const topicTitle = targetTopic ? targetTopic.title : 'Curriculum Review';
+
+    const questions = await generateAIQuizQuestions({
+      topicTitle,
+      subject: course.subject || 'General',
+      courseTitle: course.title,
+      count: 10,
+      existingQuestions
+    });
+
+    res.json({
+      courseId: course.id,
+      topicId: req.params.topicId,
+      topicTitle,
+      count: questions.length,
+      questions
+    });
+  } catch (err) {
+    console.error('POST generate-ai-quiz failed:', err);
+    res.status(500).json({ message: 'Failed to generate AI quiz.' });
+  }
+});
+
+// GET /api/courses/:id/topics/:topicId/study-notes - study guide for topic before 2nd attempt
+router.get('/:id/topics/:topicId/study-notes', async (req, res) => {
+  try {
+    const course = await loadCourse(res, req.params.id);
+    if (!course) return;
+
+    let topicTitle = 'Curriculum Topic';
+    (course.weeks || []).forEach(w => {
+      (w.topics || []).forEach(t => {
+        if (t.id === req.params.topicId) topicTitle = t.title;
+      });
+    });
+
+    const notes = generateAIStudyNotes({ topicTitle, subject: course.subject });
+    res.json(notes);
+  } catch (err) {
+    console.error('GET topic study-notes failed:', err);
+    res.status(500).json({ message: 'Failed to generate study notes.' });
+  }
+});
+
+// POST /api/courses/:id/study-notes - study guide for single or multiple topics
+router.post('/:id/study-notes', async (req, res) => {
+  try {
+    const course = await loadCourse(res, req.params.id);
+    if (!course) return;
+
+    let requestedTopicIds = Array.isArray(req.body.topicIds) ? req.body.topicIds : [];
+    if (!requestedTopicIds.length && req.body.topicId) requestedTopicIds = [req.body.topicId];
+
+    const allTopicsList = [];
+    (course.weeks || []).forEach(w => {
+      (w.topics || []).forEach(t => allTopicsList.push(t));
+    });
+
+    const selectedTopics = requestedTopicIds.length
+      ? allTopicsList.filter(t => requestedTopicIds.includes(t.id))
+      : allTopicsList.slice(0, 1);
+
+    if (!selectedTopics.length && allTopicsList.length) {
+      selectedTopics.push(allTopicsList[0]);
+    }
+
+    const notesList = selectedTopics.map(t => {
+      const notes = generateAIStudyNotes({ topicTitle: t.title, subject: course.subject });
+      return { topicId: t.id, topicNum: t.num, ...notes };
+    });
+
+    res.json({
+      courseId: course.id,
+      courseTitle: course.title,
+      subject: course.subject,
+      notesList
+    });
+  } catch (err) {
+    console.error('POST study-notes failed:', err);
+    res.status(500).json({ message: 'Failed to generate study notes.' });
+  }
+});
+
+// POST /api/courses/:id/study-notes/pdf - download simple, clean PDF of study notes
+router.post('/:id/study-notes/pdf', async (req, res) => {
+  try {
+    const course = await loadCourse(res, req.params.id);
+    if (!course) return;
+
+    let requestedTopicIds = Array.isArray(req.body.topicIds) ? req.body.topicIds : [];
+    if (!requestedTopicIds.length && req.body.topicId) requestedTopicIds = [req.body.topicId];
+
+    const allTopicsList = [];
+    (course.weeks || []).forEach(w => {
+      (w.topics || []).forEach(t => allTopicsList.push(t));
+    });
+
+    const selectedTopics = requestedTopicIds.length
+      ? allTopicsList.filter(t => requestedTopicIds.includes(t.id))
+      : allTopicsList;
+
+    if (!selectedTopics.length) {
+      return res.status(404).json({ message: 'No topics available for notes.' });
+    }
+
+    const PDFDocument = require('pdfkit');
+    const doc = new PDFDocument({ size: 'A4', margin: 45 });
+
+    const safeTitle = (course.title || 'study_notes').replace(/[^a-z0-9_-]/gi, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeTitle}_Study_Notes.pdf"`);
+
+    doc.pipe(res);
+
+    // Header (clean, institutional, non-AI)
+    doc.fillColor('#0F172A').fontSize(18).font('Helvetica-Bold').text('Mind Route Academy', { align: 'left' });
+    doc.fillColor('#475569').fontSize(10).font('Helvetica').text('Comprehensive Academic Subject Review & High-Yield Notes', { align: 'left' });
+    doc.moveDown(0.5);
+
+    doc.strokeColor('#CBD5E1').lineWidth(1).moveTo(45, doc.y).lineTo(550, doc.y).stroke();
+    doc.moveDown(0.8);
+
+    doc.fillColor('#1E293B').fontSize(13).font('Helvetica-Bold').text(`${course.title} - ${course.subject}`);
+    doc.fillColor('#64748B').fontSize(9).font('Helvetica').text(`Topics Included: ${selectedTopics.length} | Generated: ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`);
+    doc.moveDown(1.2);
+
+    selectedTopics.forEach((t, index) => {
+      if (doc.y > 680) doc.addPage();
+
+      const notes = generateAIStudyNotes({ topicTitle: t.title, subject: course.subject });
+
+      // Topic header box
+      doc.fillColor('#0F172A').fontSize(12).font('Helvetica-Bold').text(`${index + 1}. ${t.num ? t.num + ' - ' : ''}${t.title}`);
+      doc.moveDown(0.3);
+
+      // Overview
+      doc.fillColor('#334155').fontSize(9.5).font('Helvetica').text(notes.overview, { lineGap: 2 });
+      doc.moveDown(0.6);
+
+      // Key points header
+      doc.fillColor('#1E3A8A').fontSize(10).font('Helvetica-Bold').text('Key High-Yield Concepts:');
+      doc.moveDown(0.3);
+
+      (notes.keyPoints || []).forEach(pt => {
+        if (doc.y > 720) doc.addPage();
+        doc.fillColor('#334155').fontSize(9).font('Helvetica').text(`•  ${pt}`, { indent: 10, lineGap: 2 });
+      });
+      doc.moveDown(0.6);
+
+      // Tactical guidance header
+      doc.fillColor('#1E3A8A').fontSize(10).font('Helvetica-Bold').text('Test-Taking Tactical Guidance:');
+      doc.moveDown(0.3);
+
+      (notes.tacticalTips || []).forEach(tip => {
+        if (doc.y > 720) doc.addPage();
+        doc.fillColor('#334155').fontSize(9).font('Helvetica').text(`•  ${tip}`, { indent: 10, lineGap: 2 });
+      });
+
+      doc.moveDown(0.8);
+      if (index < selectedTopics.length - 1) {
+        doc.strokeColor('#E2E8F0').lineWidth(0.5).moveTo(45, doc.y).lineTo(550, doc.y).stroke();
+        doc.moveDown(1);
+      }
+    });
+
+    // Simple institutional footer on all pages
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      doc.fillColor('#94A3B8').fontSize(8).font('Helvetica').text(
+        `Mind Route Academy LMS  |  Page ${i + 1} of ${range.count}`,
+        45,
+        790,
+        { align: 'center', width: 505 }
+      );
+    }
+
+    doc.end();
+  } catch (err) {
+    console.error('POST study-notes/pdf failed:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ message: 'Failed to generate study notes PDF.' });
+    }
+  }
+});
+
+// POST /api/courses/:id/topics/:topicId/generate-ai-quiz - generate 10 MCQs for topic
+router.post('/:id/topics/:topicId/generate-ai-quiz', async (req, res) => {
+  try {
+    const course = await loadCourse(res, req.params.id);
+    if (!course) return;
+
+    let targetTopic = null;
+    (course.weeks || []).forEach(w => {
+      (w.topics || []).forEach(t => {
+        if (t.id === req.params.topicId) targetTopic = t;
+      });
+    });
+
+    const topicTitle = targetTopic ? targetTopic.title : 'Curriculum Topic';
+    const existingQuiz = targetTopic ? (targetTopic.contents || []).find(c => c.type === 'quiz') : null;
+    const existingQuestions = existingQuiz?.questions || [];
+
+    const aiQuestions = await generateAIQuizQuestions({
+      topicTitle,
+      subject: course.subject,
+      courseTitle: course.title,
+      count: 10,
+      existingQuestions
+    });
+
+    res.json({
+      topicId: req.params.topicId,
+      topicTitle,
+      subject: course.subject,
+      questions: aiQuestions
+    });
+  } catch (err) {
+    console.error('POST generate-ai-quiz failed:', err);
+    res.status(500).json({ message: 'Failed to generate AI quiz questions.' });
   }
 });
 

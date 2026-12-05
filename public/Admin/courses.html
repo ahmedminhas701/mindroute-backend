@@ -56,7 +56,7 @@
       <a href="tests.html" class="nav-item">
         <span class="nav-icon">◫</span>Entry Tests
       </a>
-      <a href="inquiries.html" class="nav-item"><span class="nav-icon">✉</span>Inquiries <span class="nav-badge" id="inquiries-nav-badge" style="display:none">0</span></a>
+      <a href="inquiries.html" class="nav-item"><span class="nav-icon">⊡</span>Inquiries <span class="nav-badge" id="inquiries-nav-badge" style="display:none">0</span></a>
       <div class="nav-label">Account</div>
       <a href="notifications.html" class="nav-item">
         <span class="nav-icon">◐</span> Notifications
@@ -96,6 +96,25 @@
         <p>Create a course for a subject and assign its teacher. The assigned teacher builds the weeks and topics from their own Courses page.</p>
       </div>
       <div class="stats-row" id="course-stats-row" style="margin-bottom:1.25rem"></div>
+      <!-- Course Filters (Admin) -->
+      <div class="filter-bar" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;background:var(--white);padding:0.75rem 1rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:1.25rem">
+        <input type="text" id="admin-course-search" class="form-control" placeholder="Search courses..." style="max-width:200px;height:34px;font-size:0.8rem" oninput="filterAdminCourses()">
+        <select id="admin-course-filter-subject" class="form-control" style="max-width:160px;height:34px;font-size:0.8rem" onchange="filterAdminCourses()">
+          <option value="">All Subjects</option>
+        </select>
+        <select id="admin-course-filter-teacher" class="form-control" style="max-width:160px;height:34px;font-size:0.8rem" onchange="filterAdminCourses()">
+          <option value="">All Teachers</option>
+        </select>
+        <select id="admin-course-filter-batch" class="form-control" style="max-width:160px;height:34px;font-size:0.8rem" onchange="filterAdminCourses()">
+          <option value="">All Batches</option>
+        </select>
+        <select id="admin-course-filter-status" class="form-control" style="max-width:160px;height:34px;font-size:0.8rem" onchange="filterAdminCourses()">
+          <option value="">All Curriculum</option>
+          <option value="ready">With Content</option>
+          <option value="empty">Awaiting Curriculum</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="resetAdminCourseFilters()" style="height:34px;font-size:0.78rem">Reset</button>
+      </div>
       <div id="admin-courses-grid" class="grid-auto"></div>
     </div>
   </div>
@@ -145,7 +164,7 @@
           <option value="#1B5FAD">Blue</option>
           <option value="#0E8A5F">Green</option>
           <option value="#C47C08">Amber</option>
-          <option value="#7c3aed">Purple</option>
+          <option value="#0D1B4B">Navy</option>
           <option value="#C0392B">Red</option>
         </select>
       </div>

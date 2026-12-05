@@ -189,3 +189,39 @@ test('Courses API - PUT content URL announces upload to course students', async 
   assert.ok(uploadNotif.title.includes('New material'));
   assert.ok(uploadNotif.body.includes('Cell Notes PDF'));
 });
+
+test('Courses API - POST /api/courses/:id/topics/:topicId/generate-ai-quiz returns 10 fresh questions for Attempt 2', async () => {
+  await Course.create({
+    id: 102,
+    title: 'MDCAT Biology',
+    subject: 'Biology',
+    batchId: 'B001',
+    teacher: 'T001',
+    weeks: [
+      {
+        num: 1,
+        title: 'Cell Biology',
+        topics: [
+          {
+            id: 'top1',
+            title: 'Cell Structure',
+            contents: [
+              { type: 'quiz', label: 'Cell Quiz', questions: [{ q: 'Old Q1', options: ['A','B','C','D'], correct: 0 }] },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const res = await request(app)
+    .post('/api/courses/102/topics/top1/generate-ai-quiz')
+    .set('Authorization', `Bearer ${studentToken}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.courseId, 102);
+  assert.equal(res.body.topicId, 'top1');
+  assert.equal(res.body.questions.length, 10);
+  assert.equal(res.body.questions[0].options.length, 4);
+  assert.ok(Number.isInteger(res.body.questions[0].correct));
+});

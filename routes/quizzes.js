@@ -7,6 +7,8 @@ const Student = require('../models/Student');
 const Teacher = require('../models/Teacher');
 const { protect, restrictTo } = require('../middleware/auth');
 const { notifyStudents } = require('../utils/notify');
+const { generateAIQuizQuestions, generateAIStudyNotes } = require('../utils/aiQuizGenerator');
+const { formatMathText } = require('../utils/validate');
 
 router.use(protect);
 
@@ -50,11 +52,11 @@ router.get('/', async (req, res) => {
         );
         const questions = (quiz.questions || []).map(q => ({
           _id: q._id,
-          q: q.q,
-          options: q.options,
+          q: formatMathText(q.q),
+          options: (q.options || []).map(formatMathText),
           // Hide correct index from active quizzes
           correct: existingScore ? q.correct : undefined,
-          explanation: existingScore ? q.explanation : undefined,
+          explanation: existingScore ? formatMathText(q.explanation) : undefined,
         }));
 
         return {
@@ -120,10 +122,10 @@ router.get('/:id', async (req, res) => {
 
       const sanitizedQuestions = (quiz.questions || []).map(q => ({
         _id: q._id,
-        q: q.q,
-        options: q.options,
+        q: formatMathText(q.q),
+        options: (q.options || []).map(formatMathText),
         correct: existingScore ? q.correct : undefined,
-        explanation: existingScore ? q.explanation : undefined,
+        explanation: existingScore ? formatMathText(q.explanation) : undefined,
       }));
 
       return res.json({
@@ -173,10 +175,10 @@ router.post('/', restrictTo('admin', 'teacher'), async (req, res) => {
         return res.status(400).json({ message: `Question ${i + 1} must have a valid correct option selected.` });
       }
       cleanQuestions.push({
-        q: qText,
-        options,
+        q: formatMathText(qText),
+        options: options.map(formatMathText),
         correct,
-        explanation: String(q.explanation || '').trim(),
+        explanation: formatMathText(String(q.explanation || '').trim()),
       });
     }
 
@@ -239,10 +241,10 @@ router.put('/:id', restrictTo('admin', 'teacher'), async (req, res) => {
           return res.status(400).json({ message: `Question ${i + 1} must have a valid correct option selected.` });
         }
         cleanQuestions.push({
-          q: qText,
-          options,
+          q: formatMathText(qText),
+          options: options.map(formatMathText),
           correct,
-          explanation: String(q.explanation || '').trim(),
+          explanation: formatMathText(String(q.explanation || '').trim()),
         });
       }
       quiz.questions = cleanQuestions;
@@ -282,7 +284,63 @@ router.delete('/:id', restrictTo('admin', 'teacher'), async (req, res) => {
   }
 });
 
-// POST /api/quizzes/:id/attempt - student submits quiz attempt
+// GET /api/quizzes/:id/study-notes - get structured study concepts & tips before reattempt
+router.get('/:id/study-notes', async (req, res) => {
+  try {
+    const quiz = await Quiz.findById(req.params.id).lean();
+    if (!quiz) return res.status(404).json({ message: 'Quiz not found.' });
+
+    const course = await Course.findOne({ id: quiz.courseId }).lean();
+    const notes = generateAIStudyNotes({
+      topicTitle: quiz.title,
+      subject: course ? course.subject : 'General'
+    });
+
+    res.json(notes);
+  } catch (err) {
+    console.error('GET /api/quizzes/:id/study-notes failed:', err);
+    res.status(500).json({ message: 'Failed to generate study notes.' });
+  }
+});
+
+// POST /api/quizzes/:id/generate-ai-reattempt - generates 10 fresh MCQs for 2nd attempt
+router.post('/:id/generate-ai-reattempt', async (req, res) => {
+  try {
+    const quiz = await Quiz.findById(req.params.id).lean();
+    if (!quiz) return res.status(404).json({ message: 'Quiz not found.' });
+
+    const course = await Course.findOne({ id: quiz.courseId }).lean();
+
+    // Generate at least 10 brand-new MCQs that do NOT repeat attempt 1 questions
+    const aiQuestions = await generateAIQuizQuestions({
+      topicTitle: quiz.title,
+      subject: course ? course.subject : 'General',
+      courseTitle: course ? course.title : '',
+      count: 10,
+      existingQuestions: quiz.questions || []
+    });
+
+    const studyNotes = generateAIStudyNotes({
+      topicTitle: quiz.title,
+      subject: course ? course.subject : 'General'
+    });
+
+    res.json({
+      quizId: quiz._id,
+      title: `${quiz.title} (Re-attempt - AI Generated Variant)`,
+      courseId: quiz.courseId,
+      timeLimit: quiz.timeLimit || 15,
+      questions: aiQuestions,
+      studyNotes,
+      attemptNum: 2
+    });
+  } catch (err) {
+    console.error('POST /api/quizzes/:id/generate-ai-reattempt failed:', err);
+    res.status(500).json({ message: 'Failed to generate AI quiz re-attempt.' });
+  }
+});
+
+// POST /api/quizzes/:id/attempt - student submits quiz attempt (Strict 2-attempt limit)
 router.post('/:id/attempt', restrictTo('student'), async (req, res) => {
   try {
     const quiz = await Quiz.findById(req.params.id);
@@ -295,9 +353,28 @@ router.post('/:id/attempt', restrictTo('student'), async (req, res) => {
       return res.status(403).json({ message: 'You are not enrolled in this course.' });
     }
 
-    const course = await Course.findOne({ id: quiz.courseId }).lean();
+    const quizScoreId = `quiz-${quiz._id}`;
+    const existingIndex = (student.quizScores || []).findIndex(s => s.topicId === quizScoreId || s.id === quizScoreId);
+    const prevScore = existingIndex !== -1 ? student.quizScores[existingIndex] : null;
+    const currentAttempts = prevScore ? (prevScore.attemptNum || 1) : 0;
 
-    const questions = quiz.questions || [];
+    // Strict Rule: Max 2 attempts allowed
+    if (currentAttempts >= 2) {
+      return res.status(403).json({
+        message: 'Maximum attempts (2) reached for this quiz. You have already completed your initial and re-attempt assessments.'
+      });
+    }
+
+    const course = await Course.findOne({ id: quiz.courseId }).lean();
+    const isSecondAttempt = currentAttempts === 1 || !!req.body.isAIRetry;
+
+    // For Attempt 2: evaluate against the AI/variant questions provided in the request body
+    // For Attempt 1: evaluate against the teacher's published quiz questions
+    let questions = quiz.questions || [];
+    if (isSecondAttempt && Array.isArray(req.body.questions) && req.body.questions.length >= 2) {
+      questions = req.body.questions;
+    }
+
     let answers = [];
     if (Array.isArray(req.body.answers)) {
       answers = req.body.answers;
@@ -311,36 +388,43 @@ router.post('/:id/attempt', restrictTo('student'), async (req, res) => {
     const explanations = [];
 
     questions.forEach((q, i) => {
-      correctAnswers.push(q.correct);
+      const correctIdx = Number(q.correct);
+      correctAnswers.push(correctIdx);
       explanations.push(q.explanation || '');
-      if (answers[i] !== undefined && Number(answers[i]) === q.correct) {
+      if (answers[i] !== undefined && Number(answers[i]) === correctIdx) {
         score += 1;
       }
     });
 
     const total = questions.length;
     const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
+    const attemptNum = currentAttempts + 1;
 
-    // Save or update score in student.quizScores
-    const quizScoreId = `quiz-${quiz._id}`;
-    const existingIndex = (student.quizScores || []).findIndex(s => s.topicId === quizScoreId || s.id === quizScoreId);
-    const attemptNum = existingIndex !== -1 ? (student.quizScores[existingIndex].attemptNum || 1) + 1 : 1;
+    // Latest marks used: if the student takes a re-attempt (2nd attempt),
+    // the latest marks are used as their recorded score (even if lower than previous).
+    const finalScore = score;
+    const finalTotal = total;
 
     const scoreEntry = {
       id: quizScoreId,
       topicId: quizScoreId,
-      topic: quiz.title,
+      topic: isSecondAttempt ? `${quiz.title} (Re-attempt)` : quiz.title,
       subject: course ? course.subject : 'General',
-      score,
-      total,
+      score: finalScore, // Latest attempt marks used for recorded score
+      total: finalTotal,
+      latestScore: score,
+      latestTotal: total,
       date: new Date().toISOString().slice(0, 10),
       courseId: quiz.courseId,
-      isAIRetry: false,
+      isAIRetry: isSecondAttempt,
       attemptNum,
-      feedback: `Completed with ${score}/${total} (${percentage}%)`,
+      feedback: `Attempt ${attemptNum}/2: latest score is ${score}/${total} (${percentage}%). Latest attempt marks recorded.`,
     };
 
     if (existingIndex !== -1) {
+      if (prevScore && typeof prevScore.score === 'number') {
+        scoreEntry.bestScore = Math.max(prevScore.score, score);
+      }
       student.quizScores[existingIndex] = scoreEntry;
     } else {
       student.quizScores.push(scoreEntry);
@@ -357,6 +441,7 @@ router.post('/:id/attempt', restrictTo('student'), async (req, res) => {
       correctAnswers,
       explanations,
       attemptNum,
+      attemptsRemaining: Math.max(0, 2 - attemptNum)
     });
   } catch (err) {
     console.error('POST /api/quizzes/:id/attempt failed:', err);

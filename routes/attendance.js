@@ -115,6 +115,88 @@ router.get('/sheet/:courseId', restrictTo('admin', 'teacher'), async (req, res) 
   }
 });
 
+// GET /api/attendance/my-course/:courseId - student's detailed lecture attendance log
+// Placed before /:courseId/:date to prevent Express route parameter collisions.
+router.get('/my-course/:courseId', restrictTo('student', 'admin', 'teacher'), async (req, res) => {
+  try {
+    const courseId = Number(req.params.courseId);
+    let student = null;
+
+    if (req.user.role === 'student') {
+      const emailRegex = new RegExp('^' + req.user.email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
+      student = await Student.findOne({ email: emailRegex }).lean();
+      if (!student) {
+        student = await Student.findOne({ name: req.user.name }).lean();
+      }
+      const course = await Course.findOne({ id: courseId }).lean();
+      if (!course) return res.status(404).json({ message: 'Course not found.' });
+
+      const isEnrolled = (student && (student.enrolledCourseIds || []).some(cid => Number(cid) === courseId)) ||
+        (student && student.batch && (student.batch === course.batchId || student.batch === (await Batch.findOne({ id: course.batchId }).lean())?.name));
+
+      if (!student || !isEnrolled) {
+        return res.status(403).json({ message: 'You are not enrolled in this course.' });
+      }
+    } else {
+      // Admin or Teacher previewing student view for this course
+      if (req.query.studentId) {
+        student = await Student.findOne({ id: String(req.query.studentId) }).lean();
+      }
+      if (!student) {
+        student = await Student.findOne({ enrolledCourseIds: courseId }).lean() || await Student.findOne({}).lean();
+      }
+      if (!student) {
+        return res.status(404).json({ message: 'No student enrolled in this course.' });
+      }
+    }
+
+    const course = await Course.findOne({ id: courseId }).lean();
+    if (!course) return res.status(404).json({ message: 'Course not found.' });
+
+    const records = await AttendanceRecord.find({ courseId }).sort({ date: 1 }).lean();
+    const lectures = [];
+    let attended = 0;
+    let late = 0;
+    let missed = 0;
+
+    records.forEach((r, idx) => {
+      const entry = (r.entries || []).find(e => e.studentId === student.id);
+      const rawStatus = entry ? (entry.status || (entry.present ? 'present' : 'absent')) : 'absent';
+      const status = rawStatus.toLowerCase();
+      if (status === 'present' || status === 'late') {
+        attended++;
+        if (status === 'late') late++;
+      } else {
+        missed++;
+      }
+      lectures.push({
+        lectureNum: idx + 1,
+        date: r.date,
+        status,
+        present: status !== 'absent',
+      });
+    });
+
+    const total = lectures.length;
+    const percentage = total ? Math.round((attended / total) * 100) : 100;
+
+    res.json({
+      course: { id: course.id, title: course.title, subject: course.subject },
+      student: { id: student.id, name: student.name, rollNo: student.rollNo },
+      total,
+      attended,
+      late,
+      missed,
+      percentage,
+      isShortage: total > 0 && percentage < 75,
+      lectures,
+    });
+  } catch (err) {
+    console.error('GET /attendance/my-course/:courseId failed:', err);
+    res.status(500).json({ message: 'Failed to load course attendance.' });
+  }
+});
+
 // GET /api/attendance/:courseId/:date - load an existing day's record
 router.get('/:courseId/:date', restrictTo('admin', 'teacher'), async (req, res) => {
   try {
@@ -168,7 +250,7 @@ router.post('/', restrictTo('admin', 'teacher'), async (req, res) => {
     const record = await AttendanceRecord.findOneAndUpdate(
       { courseId: course.id, date: dateR.value },
       { courseId: course.id, subject: course.subject, date: dateR.value, teacherId: teacher ? teacher.id : null, entries },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     await recomputeStudentAttendance(entries.map(e => e.studentId));
@@ -180,61 +262,6 @@ router.post('/', restrictTo('admin', 'teacher'), async (req, res) => {
   } catch (err) {
     console.error('POST /attendance failed:', err);
     res.status(400).json({ message: 'Failed to save attendance.' });
-  }
-});
-
-// GET /api/attendance/my-course/:courseId - student's detailed lecture attendance log
-router.get('/my-course/:courseId', restrictTo('student'), async (req, res) => {
-  try {
-    const courseId = Number(req.params.courseId);
-    const student = await Student.findOne({ email: req.user.email }).lean();
-    if (!student || !(student.enrolledCourseIds || []).includes(courseId)) {
-      return res.status(403).json({ message: 'You are not enrolled in this course.' });
-    }
-
-    const course = await Course.findOne({ id: courseId }).lean();
-    if (!course) return res.status(404).json({ message: 'Course not found.' });
-
-    const records = await AttendanceRecord.find({ courseId }).sort({ date: 1 }).lean();
-    const lectures = [];
-    let attended = 0;
-    let late = 0;
-    let missed = 0;
-
-    records.forEach((r, idx) => {
-      const entry = (r.entries || []).find(e => e.studentId === student.id);
-      const rawStatus = entry ? (entry.status || (entry.present ? 'present' : 'absent')) : 'absent';
-      const status = rawStatus.toLowerCase();
-      if (status === 'present' || status === 'late') {
-        attended++;
-        if (status === 'late') late++;
-      } else {
-        missed++;
-      }
-      lectures.push({
-        lectureNum: idx + 1,
-        date: r.date,
-        status,
-        present: status !== 'absent',
-      });
-    });
-
-    const total = lectures.length;
-    const percentage = total ? Math.round((attended / total) * 100) : 0;
-
-    res.json({
-      course: { id: course.id, title: course.title, subject: course.subject },
-      total,
-      attended,
-      late,
-      missed,
-      percentage,
-      isShortage: total > 0 && percentage < 75,
-      lectures,
-    });
-  } catch (err) {
-    console.error('GET /attendance/my-course/:courseId failed:', err);
-    res.status(500).json({ message: 'Failed to load course attendance.' });
   }
 });
 

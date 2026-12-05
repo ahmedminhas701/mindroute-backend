@@ -89,6 +89,7 @@ app.use('/uploads/videos', express.static(path.join(__dirname, 'uploads', 'video
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ── Routes ────────────────────────────────────────────────────────────
+app.use('/api/bootstrap', require('./routes/bootstrap'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/students', require('./routes/students'));
 app.use('/api/teachers', require('./routes/teachers'));

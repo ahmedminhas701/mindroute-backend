@@ -126,6 +126,7 @@ function getToken()   { return localStorage.getItem('mr_token'); }
 function clearSession() {
   localStorage.removeItem('mr_token');
   localStorage.removeItem('mr_user');
+  sessionStorage.removeItem('mr_app_cache');
 }
 
 async function apiFetch(path, options = {}) {
@@ -158,52 +159,221 @@ let SUBJECTS_DB = [];
 let BATCHES = [];
 let TEACHER_SCHEDULE = [];
 let NOTIFICATIONS = [];
-let GRADE_THRESHOLDS = [];
+const DEFAULT_GRADE_THRESHOLDS = [
+  { min: 90, grade: 'A+' }, { min: 85, grade: 'A' }, { min: 80, grade: 'A-' },
+  { min: 75, grade: 'B+' }, { min: 70, grade: 'B' }, { min: 65, grade: 'B-' },
+  { min: 60, grade: 'C+' }, { min: 55, grade: 'C' }, { min: 50, grade: 'D' },
+  { min: 0,  grade: 'F' },
+];
+
+function normalizeGradeThresholds(val) {
+  if (!val) return DEFAULT_GRADE_THRESHOLDS;
+  if (Array.isArray(val) && val.length > 0) {
+    if (typeof val[0]?.min === 'number') return val;
+    if (Array.isArray(val[0]?.thresholds)) return val[0].thresholds;
+  }
+  if (val && Array.isArray(val.thresholds)) return val.thresholds;
+  return DEFAULT_GRADE_THRESHOLDS;
+}
+
+let GRADE_THRESHOLDS = [...DEFAULT_GRADE_THRESHOLDS];
 let COURSES = {};
 let CURRENT_STUDENT = null;
 let CURRENT_TEACHER = null;
 const notifColors = { upload: 'si-blue', due: 'si-orange', live: 'si-blue', change: 'si-navy', overdue: 'si-red', schedule: 'si-green', quiz: 'si-orange' };
 
+function restoreFromCache() {
+  try {
+    const raw = sessionStorage.getItem('mr_app_cache');
+    if (!raw) return false;
+    const cache = JSON.parse(raw);
+    if (!cache || !cache.courses) return false;
+
+    const session = getSession();
+    if (!session || (cache.userEmail && session.email && cache.userEmail.toLowerCase() !== session.email.toLowerCase())) {
+      return false;
+    }
+
+    COURSES = cache.courses || {};
+    ENTRY_TESTS = cache.tests || [];
+    TEACHER_SCHEDULE = cache.schedule || [];
+    GRADE_THRESHOLDS = normalizeGradeThresholds(cache.thresholds);
+    NOTIFICATIONS = cache.notifs || [];
+    SUBJECTS_DB = cache.subjects || [];
+    BATCHES = cache.batches || [];
+    TEACHERS_DB = cache.teachers || [];
+    STUDENTS_DB = cache.students || [];
+    CURRENT_STUDENT = cache.currentStudent || null;
+    CURRENT_TEACHER = cache.currentTeacher || null;
+
+    if (CURRENT_STUDENT && CURRENT_STUDENT.topicProgress) {
+      primeProgressCache(CURRENT_STUDENT.topicProgress);
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveToCache() {
+  try {
+    const session = getSession();
+    if (!session) return;
+    const cache = {
+      userEmail: session.email || '',
+      courses: COURSES,
+      tests: ENTRY_TESTS,
+      schedule: TEACHER_SCHEDULE,
+      thresholds: GRADE_THRESHOLDS,
+      notifs: NOTIFICATIONS,
+      subjects: SUBJECTS_DB,
+      batches: BATCHES,
+      teachers: TEACHERS_DB,
+      students: STUDENTS_DB,
+      currentStudent: CURRENT_STUDENT,
+      currentTeacher: CURRENT_TEACHER,
+      timestamp: Date.now()
+    };
+    sessionStorage.setItem('mr_app_cache', JSON.stringify(cache));
+  } catch (_) {}
+}
+
+function invalidateAppCache() {
+  try {
+    sessionStorage.removeItem('mr_app_cache');
+  } catch (_) {}
+}
+
+function showPageSkeletons() {
+  const teacherStats = document.getElementById('teacher-stats-row');
+  if (teacherStats && !teacherStats.children.length) {
+    teacherStats.innerHTML = `
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>`;
+  }
+  const teacherTbody = document.getElementById('admin-teachers-tbody');
+  if (teacherTbody && !teacherTbody.children.length) {
+    teacherTbody.innerHTML = `
+      <tr><td colspan="7"><div class="skeleton-row"></div></td></tr>
+      <tr><td colspan="7"><div class="skeleton-row"></div></td></tr>
+      <tr><td colspan="7"><div class="skeleton-row"></div></td></tr>`;
+  }
+  const studentStats = document.getElementById('student-stats-row');
+  if (studentStats && !studentStats.children.length) {
+    studentStats.innerHTML = `
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>`;
+  }
+  const studentTbody = document.getElementById('admin-students-tbody');
+  if (studentTbody && !studentTbody.children.length) {
+    studentTbody.innerHTML = `
+      <tr><td colspan="8"><div class="skeleton-row"></div></td></tr>
+      <tr><td colspan="8"><div class="skeleton-row"></div></td></tr>
+      <tr><td colspan="8"><div class="skeleton-row"></div></td></tr>`;
+  }
+  const courseStats = document.getElementById('course-stats-row');
+  if (courseStats && !courseStats.children.length) {
+    courseStats.innerHTML = `
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>
+      <div class="stat-card skeleton-card"></div>`;
+  }
+  const adminCoursesGrid = document.getElementById('admin-courses-grid');
+  if (adminCoursesGrid && !adminCoursesGrid.children.length) {
+    adminCoursesGrid.innerHTML = `
+      <div class="card skeleton-box" style="height:160px"></div>
+      <div class="card skeleton-box" style="height:160px"></div>
+      <div class="card skeleton-box" style="height:160px"></div>`;
+  }
+  const studentCoursesGrid = document.getElementById('courses-container');
+  if (studentCoursesGrid && !studentCoursesGrid.children.length) {
+    studentCoursesGrid.innerHTML = `
+      <div class="course-card skeleton-box" style="height:180px"></div>
+      <div class="course-card skeleton-box" style="height:180px"></div>`;
+  }
+}
+
 async function loadAppData() {
   const session = getSession();
   if (!session) return;
 
+  // 1. High-speed bootstrap bundle (1 network call)
+  try {
+    const data = await apiFetch('/bootstrap');
+    if (data && Array.isArray(data.courses)) {
+      COURSES = {};
+      data.courses.forEach(c => { COURSES[c.id] = c; });
+      ENTRY_TESTS = data.tests || [];
+      TEACHER_SCHEDULE = data.schedule || [];
+      GRADE_THRESHOLDS = normalizeGradeThresholds(data.thresholds);
+      NOTIFICATIONS = data.notifs || [];
+      SUBJECTS_DB = data.subjects || [];
+      BATCHES = data.batches || [];
+      TEACHERS_DB = data.teachers || [];
+      STUDENTS_DB = data.students || [];
+      CURRENT_STUDENT = data.currentStudent || null;
+      CURRENT_TEACHER = data.currentTeacher || null;
 
+      if (session.role === 'student' && CURRENT_STUDENT?.topicProgress) {
+        primeProgressCache(CURRENT_STUDENT.topicProgress);
+      }
+      saveToCache();
+      return;
+    }
+  } catch (err) {
+    console.warn('Bootstrap endpoint unavailable, falling back to parallel fetch:', err.message);
+  }
 
-  // Everyone needs these - course catalog, entry tests, schedule, thresholds, notifications
-  const [courseList, tests, schedule, thresholds, notifs, subjects] = await Promise.all([
+  // 2. Fallback: parallel fetch all individual endpoints in ONE concurrent Promise.all
+  const fetchPromises = [
     apiFetch('/courses'),
     apiFetch('/tests'),
     apiFetch('/schedule'),
     apiFetch('/thresholds'),
     apiFetch('/notifications'),
     apiFetch('/subjects'),
-  ]);
-
-  COURSES = {};
-  courseList.forEach(c => { COURSES[c.id] = c; });
-  ENTRY_TESTS = tests;
-  TEACHER_SCHEDULE = schedule;
-  GRADE_THRESHOLDS = thresholds;
-  NOTIFICATIONS = notifs;
-  SUBJECTS_DB = subjects;
-
-  // Batches + teacher directory - needed by student dashboard too (teacher-name lookup)
-  [BATCHES, TEACHERS_DB] = await Promise.all([
     apiFetch('/batches'),
     apiFetch('/teachers'),
-  ]);
+  ];
 
   if (session.role === 'student') {
-    CURRENT_STUDENT = await apiFetch('/students/me');
-    primeProgressCache(CURRENT_STUDENT.topicProgress); // from earlier chunk
+    fetchPromises.push(apiFetch('/students/me'));
+  } else if (session.role === 'teacher') {
+    fetchPromises.push(apiFetch('/teachers/me'));
+    fetchPromises.push(apiFetch('/students'));
+  } else if (session.role === 'admin') {
+    fetchPromises.push(apiFetch('/students'));
   }
-  if (session.role === 'teacher') {
-    CURRENT_TEACHER = await apiFetch('/teachers/me');
+
+  const results = await Promise.all(fetchPromises);
+  const [courseList, tests, schedule, thresholds, notifs, subjects, batches, teachers] = results;
+
+  COURSES = {};
+  (courseList || []).forEach(c => { COURSES[c.id] = c; });
+  ENTRY_TESTS = tests || [];
+  TEACHER_SCHEDULE = schedule || [];
+  GRADE_THRESHOLDS = normalizeGradeThresholds(thresholds);
+  NOTIFICATIONS = notifs || [];
+  SUBJECTS_DB = subjects || [];
+  BATCHES = batches || [];
+  TEACHERS_DB = teachers || [];
+
+  if (session.role === 'student') {
+    CURRENT_STUDENT = results[8];
+    if (CURRENT_STUDENT?.topicProgress) primeProgressCache(CURRENT_STUDENT.topicProgress);
+  } else if (session.role === 'teacher') {
+    CURRENT_TEACHER = results[8];
+    STUDENTS_DB = results[9] || [];
+  } else if (session.role === 'admin') {
+    STUDENTS_DB = results[8] || [];
   }
-  if (session.role === 'admin' || session.role === 'teacher') {
-    STUDENTS_DB = await apiFetch('/students');
-  }
+
+  saveToCache();
 }
 
 
@@ -253,6 +423,14 @@ function escAttr(v) {
   return String(v === null || v === undefined ? '' : v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
+/** Formats math/science strings with Unicode symbols, then escapes for safe HTML rendering. */
+function fmtMath(v) {
+  const cleaned = window.MRValidate && window.MRValidate.formatMathText
+    ? window.MRValidate.formatMathText(v)
+    : (typeof formatMathText === 'function' ? formatMathText(v) : v);
+  return esc(cleaned);
+}
+
 const HONORIFICS = /^(mr|mrs|ms|miss|dr|prof|sir|madam|engr)\.?$/i;
 function nameParts(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -279,6 +457,9 @@ function fmtDateShort(v) {
   const month = d.toLocaleDateString('en-GB', { month: 'short' });
   const year = d.getFullYear();
   return `${day}-${month}-${year}`;
+}
+if (typeof window !== 'undefined') {
+  window.fmtDateShort = fmtDateShort;
 }
 
 /** One fee-status colour mapping for every page. */
@@ -662,8 +843,44 @@ function primeProgressCache(topicProgress) {
   _progressCache = { ...(topicProgress || {}) };
 }
 
+function findTopicById(topicId) {
+  if (!topicId) return null;
+  for (const cid in COURSES) {
+    const c = COURSES[cid];
+    if (c && c.weeks) {
+      for (const w of c.weeks) {
+        const found = (w.topics || []).find(t => t.id === topicId);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
 function isTopicDone(topicId, explicitMap = null) {
   const map = explicitMap || _progressCache;
+  const student = getActiveStudent();
+  const topic = findTopicById(topicId);
+
+  if (topic) {
+    const contents = topic.contents || [];
+    const hasAssign = contents.some(c => c.type === 'assign');
+    const hasQuiz   = contents.some(c => c.type === 'quiz');
+
+    // Rule: If topic has only notes, video, link (no assignment, no quiz),
+    // then the topic is automatically marked as done.
+    if (!hasAssign && !hasQuiz) {
+      return true;
+    }
+
+    // Rule: If it holds assignment or quiz, it is only marked (automatically)
+    // if assignment is submitted and the quiz is attempted.
+    const assignDone = !hasAssign || (student && (student.assignments || []).some(a => (a.topicId === topicId || a.id === topicId) && a.submitted));
+    const quizDone   = !hasQuiz   || (student && (student.quizScores || []).some(q => q.topicId === topicId || q.id === topicId));
+
+    return !!(assignDone && quizDone);
+  }
+
   return !!(map && map[topicId]);
 }
 
@@ -1085,9 +1302,21 @@ function setupSidebar() {
 
 /** Highest-matching grade for a percentage, per the current GRADE_THRESHOLDS (assumed sorted highest-first). */
 function calcGradeFromThreshold(pct) {
-  for (const t of GRADE_THRESHOLDS) {
-    if (pct >= t.min) return t.grade;
+  const num = typeof pct === 'number' ? pct : parseFloat(pct);
+  if (isNaN(num)) return 'F';
+  const list = normalizeGradeThresholds(GRADE_THRESHOLDS);
+  for (const t of list) {
+    if (typeof t.min === 'number' && num >= t.min) return t.grade;
   }
+  if (num >= 90) return 'A+';
+  if (num >= 85) return 'A';
+  if (num >= 80) return 'A-';
+  if (num >= 75) return 'B+';
+  if (num >= 70) return 'B';
+  if (num >= 65) return 'B-';
+  if (num >= 60) return 'C+';
+  if (num >= 55) return 'C';
+  if (num >= 50) return 'D';
   return 'F';
 }
 
@@ -1244,23 +1473,7 @@ async function resetCurrentStudentPassword() {
 //    just needs the handlers relevant to it. We detect which page we're on
 //    by checking for a page-specific element id, then call its renderer.
 // ──────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', async () => {
-  if (!requireLogin()) return;
-
-  try {
-    await loadAppData();
-  } catch (err) {
-    console.error('Failed to load app data:', err.message);
-    showToast('Failed to load data - check your connection.');
-    return;
-  }
-
-  setupSidebar();
-
-
-  if (/\/dashboard\.html$/.test(location.pathname)) installBackLogoutGuard();
-  ['asm-phone', 'asm-guardianPhone', 'atm-phone'].forEach(id => bindAutoHyphen(id, [4, 7]));
-  ['asm-cnic', 'atm-cnic'].forEach(id => bindAutoHyphen(id, [5, 7, 1]));
+function renderCurrentPage() {
   if (document.getElementById('dash-courses'))         renderStudentDashboard();
   if (document.getElementById('courses-container'))    renderCoursesList();
   if (document.getElementById('curriculum-container'))  renderCourseDetail();
@@ -1286,12 +1499,38 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (document.getElementById('admin-subjects-tbody'))  renderAdminSubjects();
   if (document.getElementById('admin-courses-grid'))    renderAdminCourses();
   if (document.getElementById('admin-overview'))        renderAdminDashboard();
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  if (!requireLogin()) return;
+
+  // 1. Synchronously hydrate sidebar immediately (0ms, no profile flicker)
+  setupSidebar();
+
+  if (/\/dashboard\.html$/.test(location.pathname)) installBackLogoutGuard();
+  ['asm-phone', 'asm-guardianPhone', 'atm-phone'].forEach(id => bindAutoHyphen(id, [4, 7]));
+  ['asm-cnic', 'atm-cnic'].forEach(id => bindAutoHyphen(id, [5, 7, 1]));
+
+  // 2. Try instant render from sessionStorage cache
+  const hasCache = restoreFromCache();
+  if (hasCache) {
+    renderCurrentPage();
+  } else {
+    showPageSkeletons();
+  }
+
+  // 3. Fetch latest data via fast bootstrap bundle or parallel fallback
+  try {
+    await loadAppData();
+    renderCurrentPage();
+  } catch (err) {
+    if (!hasCache) {
+      console.error('Failed to load app data:', err.message);
+      showToast('Failed to load data - check your connection.');
+    }
+  }
 
   startNotificationPolling();
-
-  // NOTE: there is no `if (document.getElementById('login-form')) setupLogin();`
-  // line here any more. That id exists in no HTML file in this project, so the
-  // call never fired. login.html owns its own doLogin().
 });
 // ══════════════════════════════════════════════════
 //   17. STUDENT PAGES
@@ -1404,6 +1643,39 @@ function renderStudentDashboard() {
   setText('dash-teacher', teacherNames);
 }
 
+function copyScheduleMeetingLink(url, ev) {
+  if (ev) {
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
+  if (!url) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      showToast('Meeting link copied to clipboard!');
+    }).catch(() => {
+      fallbackCopyText(url);
+    });
+  } else {
+    fallbackCopyText(url);
+  }
+}
+
+function fallbackCopyText(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast('Meeting link copied to clipboard!');
+  } catch (e) {
+    prompt('Copy class link:', text);
+  }
+  document.body.removeChild(ta);
+}
+
 /** Renders the "Today" / "Tomorrow" class list widgets on the student dashboard. */
 function renderDayClasses(containerId, dayName, label) {
   const el = document.getElementById(containerId);
@@ -1412,30 +1684,41 @@ function renderDayClasses(containerId, dayName, label) {
   if (!classes.length) { el.innerHTML = `<p style="color:var(--text-light);font-size:0.8rem">No classes ${esc(label)}.</p>`; return; }
   el.innerHTML = classes.map(r => {
     const meetUrl = (r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '')).trim();
-    return `<div class="day-class" style="${meetUrl ? 'cursor:pointer;' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : ''}>
+    return `<div class="day-class" style="${meetUrl ? 'cursor:pointer;' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : ''} title="${meetUrl ? 'Click to open class link' : ''}">
       <div class="class-time">${esc(r.time)}</div>
-      <div class="class-info" style="flex:1">
+      <div class="class-info" style="flex:1;min-width:0">
         <h4>${esc(r.subject)} <span class="badge ${r.type === 'physical' ? 'badge-green' : 'badge-blue'}">${r.type === 'physical' ? 'Physical' : 'Online'}</span></h4>
         <p>${esc(r.room || (r.type === 'online' ? 'Online Class' : 'TBA'))} &bull; ${esc(r.duration || 60)} min</p>
+        ${meetUrl ? `<div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--text-mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;margin-top:2px" title="${escAttr(meetUrl)}">🔗 ${esc(meetUrl)}</div>` : ''}
       </div>
-      ${meetUrl ? `<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" onclick="event.stopPropagation()" style="font-size:0.75rem;padding:0.25rem 0.6rem">Join Class &rarr;</a>` : ''}
+      ${meetUrl ? `
+        <div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
+          <button class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.25rem 0.5rem;border:1px solid var(--border)" title="Copy Link to Clipboard">📋 Copy</button>
+          <a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="font-size:0.75rem;padding:0.25rem 0.6rem">Join &rarr;</a>
+        </div>` : ''}
     </div>`;
   }).join('');
 }
 
 /** Renders the "My Courses" grid page (one card per enrolled course). */
-function renderCoursesList() {
+function renderCoursesList(coursesToRender = null) {
   const student = getActiveStudent();
   const container = document.getElementById('courses-container');
   if (!container || !student) return;
   container.innerHTML = '';
+  // Populate filter dropdowns once if present
+  const sSubjSel = document.getElementById('student-course-filter-subject');
+  if (sSubjSel && sSubjSel.options.length <= 1) {
+    const myAll = (student.enrolledCourseIds || []).map(id => COURSES[id]).filter(Boolean);
+    const subjects = [...new Set(myAll.map(c => c.subject).filter(Boolean))].sort();
+    subjects.forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = s; sSubjSel.appendChild(o); });
+  }
+
 
   // .filter(Boolean) matters: enrolledCourseIds can still hold the id of a
   // course an admin has since deleted, and reading .colorLight off undefined
   // would throw and blank the whole page.
-  const myCourses = (student.enrolledCourseIds || [])
-    .map(id => COURSES[id])
-    .filter(Boolean);
+  const myCourses = coursesToRender || (student.enrolledCourseIds || []).map(id => COURSES[id]).filter(Boolean);
 
   if (!myCourses.length) {
     container.innerHTML = `
@@ -1571,9 +1854,12 @@ async function saveAttendance(courseId) {
 
 /** Renders the course-detail page: week/topic curriculum tree on the left, selected topic's content tabs on the right. */
 function renderCourseDetail() {
+  const student = getActiveStudent();
   const params = new URLSearchParams(location.search);
   const cid = parseInt(params.get('id'), 10);
-  const course = (getActiveStudent().enrolledCourseIds || []).includes(cid) ? COURSES[cid] : null;
+  const isEnrolled = (student.enrolledCourseIds || []).some(id => Number(id) === cid) ||
+                     (COURSES[cid] && student.batch && (student.batch === COURSES[cid].batchId || student.batch === (BATCHES.find(b => b.id === COURSES[cid].batchId)?.name)));
+  const course = isEnrolled ? COURSES[cid] : null;
   // `return` on its own left the page showing the empty skeleton with no
   // explanation, which is indistinguishable from a page that failed to load.
   // A student hitting a course they aren't enrolled in (or a stale bookmark for
@@ -1619,6 +1905,8 @@ function renderCourseDetail() {
     week.topics.forEach(topic => {
       if (!firstTopic) firstTopic = topic;
       const done = isTopicDone(topic.id);
+      const qScore = (student.quizScores || []).find(q => q.topicId === topic.id || q.id === topic.id);
+      const quizNeedsImprovement = qScore && qScore.total > 0 && Math.round(qScore.score / qScore.total * 100) < 70;
       const pills = topic.contents.map(c => `<span class="tpill ${c.type}">${c.type}</span>`).join('');
       const days  = getDueDays(topic.dueDate);
       const dueHtml = topic.dueDate ? dueBadge(days) : '';
@@ -1628,15 +1916,16 @@ function renderCourseDetail() {
       topicEl.dataset.id = topic.id;
       topicEl.innerHTML = `
         <div class="topic-top">
-          <div class="topic-check ${done ? 'done' : ''}" data-id="${topic.id}" onclick="toggleDone(event,'${topic.id}','${cid}')">
+          <div class="topic-check ${done ? 'done' : ''}" data-id="${topic.id}" title="${done ? 'Completed' : 'Complete required tasks to mark done'}" style="cursor:default">
             ${done ? '&#10003;' : ''}
           </div>
           <div class="topic-title-text" style="${done ? 'text-decoration:line-through;color:var(--text-light)' : ''}">${topic.num} - ${topic.title}</div>
+          ${quizNeedsImprovement ? '<span class="badge badge-orange" style="font-size:0.62rem;margin-left:auto;padding:0.1rem 0.35rem">Improvement Needed</span>' : ''}
         </div>
         <div class="topic-pills">${pills}</div>
         ${dueHtml}`;
       topicEl.addEventListener('click', e => {
-        if (e.target.closest('.topic-check')) return; // don't select the topic when just toggling the checkbox
+        // topic check is auto-completed
         document.querySelectorAll('.topic-item').forEach(t => t.classList.remove('active'));
         topicEl.classList.add('active');
         loadContent(topic, course);
@@ -1650,15 +1939,34 @@ function renderCourseDetail() {
     container.appendChild(weekEl);
   });
 
-  // Auto-select the very first topic so the content panel isn't empty on load.
-  const savedTopicId = getActiveStudent().lastTopic?.[String(cid)];
+  // Auto-select topic (from URL parameter, saved last topic, or first topic)
+  const urlTopicId = params.get('topic');
+  const savedTopicId = urlTopicId || getActiveStudent().lastTopic?.[String(cid)];
   const resumeEl = savedTopicId ? container.querySelector(`.topic-item[data-id="${CSS.escape(savedTopicId)}"]`) : null;
   if (resumeEl) {
+    const parentWeek = resumeEl.closest('.week-block');
+    if (parentWeek && parentWeek.classList.contains('collapsed')) {
+      parentWeek.classList.remove('collapsed');
+    }
+    document.querySelectorAll('.topic-item').forEach(t => t.classList.remove('active'));
     resumeEl.classList.add('active');
-    const savedTopic = allTopics(cid).find(t => t.id === savedTopicId);
-    loadContent(savedTopic, course);
+    const targetTopic = allTopics(cid).find(t => t.id === savedTopicId);
+    if (targetTopic) {
+      loadContent(targetTopic, course);
+      if (params.get('reattempt') === 'true' || params.get('reattempt') === '1') {
+        setTimeout(() => {
+          const tabs = document.querySelectorAll('.ctab');
+          tabs.forEach(t => {
+            if (t.textContent.toLowerCase().includes('quiz')) t.click();
+          });
+          document.querySelector('.content-area')?.scrollIntoView({ behavior: 'smooth' });
+          const startBtn = document.querySelector(`button[onclick*="startTopicAIReattempt"]`);
+          if (startBtn) startBtn.click();
+        }, 150);
+      }
+    }
   } else if (firstTopic) {
-    container.querySelector('.topic-item').classList.add('active');
+    container.querySelector('.topic-item')?.classList.add('active');
     loadContent(firstTopic, course);
   }
 
@@ -1848,35 +2156,76 @@ function buildPanel(c, topic, course) {
     if (!questions.length) {
       return '<p style="color:var(--text-light);font-size:0.82rem">No questions have been added to this quiz yet.</p>';
     }
-    const prev = (student.quizScores || []).find(q => q.topicId === topic.id);
+    const prev = (student.quizScores || []).find(q => q.topicId === topic.id || q.id === topic.id);
     const prevPct = prev && prev.total ? Math.round(prev.score / prev.total * 100) : null;
-    const lowScore = prevPct !== null && prevPct < 70;
     const used = prev ? (prev.attemptNum || 1) : 0;
     const maxAttempts = 2;   // must match MAX_QUIZ_ATTEMPTS on the server
-    if (used >= maxAttempts) {
-      return `<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0.85rem 1rem;font-size:0.82rem;color:var(--text-mid)">
-        You have used all ${maxAttempts} attempts for this quiz. Your best score is <strong style="font-family:var(--font-mono)">${esc(prev.score)}/${esc(prev.total)}</strong>.</div>`;
-    }
     const courseId = course ? Number(course.id) : null;
+    const containerSafe = 'ai-reattempt-wrap-' + topic.id.replace(/[^a-z0-9]/gi, '_');
+
+    if (used >= maxAttempts) {
+      return `
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:0.85rem">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem">
+            <div>
+              <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Assessment Complete</div>
+              <div style="font-size:1.15rem;font-weight:700;color:var(--text-dark);font-family:var(--font-mono)">
+                Recorded Score: ${esc(prev.score)} / ${esc(prev.total)} (${prevPct}%)
+              </div>
+            </div>
+            <span class="badge badge-ghost">2 of 2 Attempts Used</span>
+          </div>
+          <p style="font-size:0.78rem;color:var(--text-mid);margin:0">
+            You have completed all available attempts for this quiz. Your latest score has been recorded to your performance report.
+          </p>
+        </div>`;
+    }
+
+    if (used === 1) {
+      return `
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:0.85rem">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.65rem;flex-wrap:wrap;gap:0.5rem">
+            <div>
+              <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Attempt 1 Completed</div>
+              <div style="font-size:1.15rem;font-weight:700;color:${prevPct >= 70 ? 'var(--success)' : 'var(--danger)'};font-family:var(--font-mono)">
+                Attempt 1 Score: ${esc(prev.score)} / ${esc(prev.total)} (${prevPct}%)
+              </div>
+            </div>
+            <span class="badge ${prevPct >= 70 ? 'badge-green' : 'badge-orange'}">
+              ${prevPct >= 70 ? 'Passed (Good)' : 'Needs Improvement'}
+            </span>
+          </div>
+          <p style="font-size:0.8rem;color:var(--text-mid);line-height:1.5;margin-bottom:0.85rem">
+            You have <strong>1 Re-attempt remaining</strong> (Attempt 2 of 2). To ensure fair and genuine preparation, Attempt 2 is a <strong>fresh set of 10 AI-generated questions</strong> for this topic so questions are not simply memorized.
+          </p>
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap">
+            <button class="btn btn-navy btn-sm" onclick="openTopicStudyModal('${courseId}','${escAttr(topic.id)}')">
+              Study Topic Notes
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="startTopicAIReattempt('${courseId}','${escAttr(topic.id)}','${containerSafe}')">
+              Start Attempt 2 (10 Questions)
+            </button>
+          </div>
+        </div>
+        <div id="${containerSafe}"></div>`;
+    }
 
     const qs = questions.map((q, qi) => `
       <div class="quiz-q">
-        <p>Q${qi + 1}. ${esc(q.q)}</p>
+        <p>Q${qi + 1}. ${fmtMath(q.q)}</p>
         ${(q.options || []).map((opt, oi) => `
           <div class="quiz-opt" data-qi="${qi}" data-oi="${oi}" onclick="pickOpt(this)">
-            <span class="quiz-opt-label">${String.fromCharCode(65 + oi)}</span> ${esc(opt)}
+            <span class="quiz-opt-label">${String.fromCharCode(65 + oi)}</span> ${fmtMath(opt)}
           </div>`).join('')}
       </div>`).join('');
 
     return `
-      ${lowScore && courseId ? `
-      <div style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:var(--radius);padding:0.65rem 0.85rem;margin-bottom:0.85rem;font-size:0.78rem;display:flex;align-items:center;justify-content:space-between;gap:0.75rem">
-        <span style="color:#92400E">Your previous score was ${prevPct}%. You can practise with AI-generated questions.</span>
-        <button class="btn btn-sm" style="background:#D97706;color:#fff;border:none;white-space:nowrap;flex-shrink:0" onclick="openAIStudyPanel(${courseId})">Study &amp; Practise</button>
-      </div>` : ''}
-      <div style="font-size:0.72rem;color:var(--text-light);margin-bottom:0.5rem">Attempt ${used + 1} of ${maxAttempts}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem">
+        <div style="font-size:0.72rem;color:var(--text-light)">Initial Attempt: 1 of ${maxAttempts}</div>
+        <span class="badge badge-blue">Teacher Assessment</span>
+      </div>
       <div id="qz${Math.random().toString(36).slice(2, 7)}">${qs}
-        <button class="btn btn-primary btn-sm" onclick="submitQuiz(this, '${escAttr(topic.id)}')" style="margin-top:0.5rem">Submit Quiz</button>
+        <button class="btn btn-primary btn-sm" onclick="submitQuiz(this, '${escAttr(topic.id)}')" style="margin-top:0.5rem">Submit Initial Quiz</button>
         <div class="quiz-result"></div>
       </div>`;
   }
@@ -1988,9 +2337,526 @@ async function submitQuiz(btn, topicId) {
 
     const existing = student.quizScores.find(q => q.topicId === topicId);
     if (existing) Object.assign(existing, r.entry); else student.quizScores.push(r.entry);
+    setTopicDone(topicId, true);
   } catch (err) {
     btn.disabled = false;
     showToast(err.message);
+  }
+}
+
+async function openTopicStudyModal(courseId, initialTopicId) {
+  let modal = document.getElementById('quiz-study-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'quiz-study-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(3px);padding:1rem';
+    document.body.appendChild(modal);
+  }
+  modal.style.display = 'flex';
+
+  const course = COURSES[courseId];
+  const allCourseTopics = allTopics(courseId);
+
+  // Set default selected: initialTopicId or first topic
+  const selectedTopicIds = new Set(initialTopicId ? [initialTopicId] : (allCourseTopics[0] ? [allCourseTopics[0].id] : []));
+
+  async function loadAndRender() {
+    modal.innerHTML = `
+      <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:760px;max-height:90vh;display:flex;flex-direction:column;border:1px solid var(--border);box-shadow:var(--shadow-lg);overflow:hidden">
+        <div style="padding:1.2rem 1.5rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--white)">
+          <div>
+            <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Study Assistant &bull; ${esc(course ? course.subject : 'General')}</div>
+            <h3 style="font-size:1.15rem;color:var(--text-dark);margin-top:2px">${esc(course ? course.title : 'Study Notes')}</h3>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">&#215;</button>
+        </div>
+
+        <div style="padding:0.85rem 1.5rem;background:#F8FAFC;border-bottom:1px solid var(--border)">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.45rem">
+            <span style="font-size:0.75rem;font-weight:600;color:var(--text-mid);text-transform:uppercase;letter-spacing:0.05em">Select Topics for Notes:</span>
+            <div style="display:flex;gap:0.4rem">
+              <button class="btn btn-ghost btn-sm" id="study-select-all-btn" style="font-size:0.7rem;padding:0.15rem 0.45rem">Select All</button>
+              <button class="btn btn-ghost btn-sm" id="study-clear-all-btn" style="font-size:0.7rem;padding:0.15rem 0.45rem">Clear</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.4rem;max-height:85px;overflow-y:auto;padding:2px 0" id="study-topics-selector">
+            ${allCourseTopics.map(t => `
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.75rem;background:var(--white);padding:0.25rem 0.55rem;border:1px solid ${selectedTopicIds.has(t.id) ? 'var(--blue)' : 'var(--border)'};border-radius:var(--radius-sm);cursor:pointer">
+                <input type="checkbox" class="study-topic-cb" data-id="${t.id}" ${selectedTopicIds.has(t.id) ? 'checked' : ''}>
+                <span>${esc(t.num ? t.num + ' ' : '')}${esc(t.title)}</span>
+              </label>`).join('')}
+          </div>
+        </div>
+
+        <div id="study-notes-body" style="padding:1.35rem 1.5rem;overflow-y:auto;flex:1;line-height:1.6">
+          <div style="text-align:center;padding:2rem"><div class="spinner" style="margin:0 auto 0.75rem"></div><div style="font-size:0.85rem;color:var(--text-mid)">Loading study notes...</div></div>
+        </div>
+
+        <div style="padding:0.9rem 1.5rem;border-top:1px solid var(--border);background:var(--bg);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
+          <button class="btn btn-outline btn-sm" id="download-study-pdf-btn">Download Notes as PDF</button>
+          <div style="display:flex;gap:0.5rem;align-items:center" id="study-reattempt-action-area">
+            <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+            <button class="btn btn-primary btn-sm" id="study-start-reattempt-btn" style="display:none">Start Re-attempt &rarr;</button>
+          </div>
+        </div>
+      </div>`;
+
+    function updateReattemptButtonState() {
+      const btnWrap = modal.querySelector('#study-reattempt-action-area');
+      if (!btnWrap) return;
+
+      const student = getActiveStudent();
+      const count = selectedTopicIds.size;
+
+      if (count === 0) {
+        btnWrap.innerHTML = `
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+          <span style="font-size:0.75rem;color:var(--text-light);align-self:center">Select 1 topic to re-attempt quiz</span>`;
+        return;
+      }
+
+      if (count > 1) {
+        btnWrap.innerHTML = `
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+          <span style="font-size:0.75rem;color:var(--text-mid);align-self:center;background:#F1F5F9;padding:0.25rem 0.55rem;border-radius:4px">
+            Multiple topics: Notes only (select 1 topic for re-attempt)
+          </span>`;
+        return;
+      }
+
+      // Exactly 1 topic selected
+      const singleTopicId = [...selectedTopicIds][0];
+      const topicObj = allCourseTopics.find(t => t.id === singleTopicId);
+      const hasQuiz = (topicObj?.contents || []).some(c => c.type === 'quiz');
+
+      if (!hasQuiz) {
+        btnWrap.innerHTML = `
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+          <span style="font-size:0.75rem;color:var(--text-light);align-self:center">No quiz in this topic</span>`;
+        return;
+      }
+
+      const qScore = (student.quizScores || []).find(q => q.topicId === singleTopicId || q.id === singleTopicId);
+      const attemptsUsed = qScore ? (qScore.attemptNum || 1) : 0;
+      const pct = qScore && qScore.total ? Math.round(qScore.score / qScore.total * 100) : null;
+
+      if (!qScore) {
+        btnWrap.innerHTML = `
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+          <span class="badge badge-blue" style="font-size:0.72rem;padding:0.25rem 0.5rem" title="Take Attempt 1 on the course page first">Attempt 1 Pending (Take on Course Page)</span>`;
+        return;
+      }
+
+      if (attemptsUsed >= 2) {
+        btnWrap.innerHTML = `
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+          <span class="badge badge-ghost" style="font-size:0.72rem;padding:0.25rem 0.5rem">All 2/2 attempts completed</span>`;
+        return;
+      }
+
+      // Rule: if student has got >= 60%, they cannot re-attempt!
+      if (pct !== null && pct >= 60) {
+        btnWrap.innerHTML = `
+          <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+          <span class="badge badge-green" style="font-size:0.72rem;padding:0.25rem 0.5rem" title="Score is >= 60%: Re-attempt not permitted">Score: ${pct}% (&ge; 60%) &bull; Passed</span>`;
+        return;
+      }
+
+      // Eligible: single topic, has quiz, attempted, pct < 60%, attemptsUsed < 2
+      btnWrap.innerHTML = `
+        <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
+        <button class="btn btn-primary btn-sm" id="study-start-reattempt-btn">
+          Start Re-attempt (${esc(topicObj?.title || 'Topic')} &bull; ${pct}%) &rarr;
+        </button>`;
+
+      modal.querySelector('#study-start-reattempt-btn').onclick = () => {
+        modal.style.display = 'none';
+        const containerSafe = 'ai-reattempt-wrap-' + singleTopicId.replace(/[^a-z0-9]/gi, '_');
+        const container = document.getElementById(containerSafe);
+        if (container) {
+          startTopicAIReattempt(courseId, singleTopicId, containerSafe);
+        } else {
+          location.href = `course-detail.html?id=${courseId}&topic=${encodeURIComponent(singleTopicId)}&reattempt=true`;
+        }
+      };
+    }
+
+    // Hook Select All / Clear
+    modal.querySelector('#study-select-all-btn').onclick = () => {
+      allCourseTopics.forEach(t => selectedTopicIds.add(t.id));
+      renderTopicCheckboxes();
+      updateReattemptButtonState();
+      fetchNotes();
+    };
+    modal.querySelector('#study-clear-all-btn').onclick = () => {
+      selectedTopicIds.clear();
+      if (allCourseTopics[0]) selectedTopicIds.add(allCourseTopics[0].id);
+      renderTopicCheckboxes();
+      updateReattemptButtonState();
+      fetchNotes();
+    };
+
+    function renderTopicCheckboxes() {
+      const cbs = modal.querySelectorAll('.study-topic-cb');
+      cbs.forEach(cb => {
+        cb.checked = selectedTopicIds.has(cb.dataset.id);
+        cb.parentElement.style.borderColor = cb.checked ? 'var(--blue)' : 'var(--border)';
+      });
+      updateReattemptButtonState();
+    }
+
+    modal.querySelectorAll('.study-topic-cb').forEach(cb => {
+      cb.onchange = () => {
+        if (cb.checked) selectedTopicIds.add(cb.dataset.id);
+        else selectedTopicIds.delete(cb.dataset.id);
+        cb.parentElement.style.borderColor = cb.checked ? 'var(--blue)' : 'var(--border)';
+        updateReattemptButtonState();
+        fetchNotes();
+      };
+    });
+
+    updateReattemptButtonState();
+
+    modal.querySelector('#download-study-pdf-btn').onclick = async () => {
+      const topicIds = [...selectedTopicIds];
+      if (!topicIds.length) { showToast('Select at least one topic to download.'); return; }
+      try {
+        const btn = modal.querySelector('#download-study-pdf-btn');
+        btn.disabled = true;
+        btn.textContent = 'Generating PDF...';
+        const res = await fetch(`${API_BASE}/courses/${courseId}/study-notes/pdf`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+          body: JSON.stringify({ topicIds })
+        });
+        if (!res.ok) throw new Error('Failed to generate PDF');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(course ? course.title : 'Study').replace(/[^a-z0-9_-]/gi, '_')}_Notes.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showToast('PDF downloaded successfully.');
+      } catch (err) {
+        showToast(err.message || 'Download failed.');
+      } finally {
+        const btn = modal.querySelector('#download-study-pdf-btn');
+        if (btn) { btn.disabled = false; btn.textContent = 'Download Notes as PDF'; }
+      }
+    };
+
+    modal.querySelector('#study-start-reattempt-btn').onclick = () => {
+      modal.style.display = 'none';
+      const tid = initialTopicId || (allCourseTopics[0] ? allCourseTopics[0].id : null);
+      if (tid) {
+        const containerSafe = 'ai-reattempt-wrap-' + tid.replace(/[^a-z0-9]/gi, '_');
+        startTopicAIReattempt(courseId, tid, containerSafe);
+      }
+    };
+
+    await fetchNotes();
+  }
+
+  async function fetchNotes() {
+    const bodyEl = modal.querySelector('#study-notes-body');
+    if (!bodyEl) return;
+    const topicIds = [...selectedTopicIds];
+    if (!topicIds.length) {
+      bodyEl.innerHTML = '<p style="color:var(--text-light);font-size:0.82rem;text-align:center;padding:2rem">Please select at least one topic from the list above.</p>';
+      return;
+    }
+
+    bodyEl.innerHTML = '<div style="text-align:center;padding:2rem"><div class="spinner" style="margin:0 auto 0.75rem"></div><div style="font-size:0.85rem;color:var(--text-mid)">Generating study notes for selected topic(s)...</div></div>';
+
+    try {
+      const data = await apiFetch(`/courses/${courseId}/study-notes`, {
+        method: 'POST',
+        body: JSON.stringify({ topicIds })
+      });
+      const notesList = data.notesList || [];
+      if (!notesList.length) {
+        bodyEl.innerHTML = '<p style="color:var(--text-light);font-size:0.82rem">No study notes available for the selected topic(s).</p>';
+        return;
+      }
+
+      bodyEl.innerHTML = notesList.map((n, idx) => `
+        <div style="margin-bottom:${idx < notesList.length - 1 ? '1.5rem' : '0'};padding-bottom:${idx < notesList.length - 1 ? '1.25rem' : '0'};border-bottom:${idx < notesList.length - 1 ? '1px solid var(--border)' : 'none'}">
+          <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.06em">Topic ${n.topicNum ? n.topicNum + ' &bull; ' : ''}${esc(n.subject || '')}</div>
+          <h4 style="font-size:1.05rem;color:var(--text-dark);margin:2px 0 0.6rem 0">${esc(n.topic)}</h4>
+          <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:var(--radius);padding:0.9rem;margin-bottom:0.9rem;font-size:0.83rem;color:var(--text-dark);line-height:1.55">
+            ${esc(n.overview || '')}
+          </div>
+          <div style="font-weight:700;font-size:0.8rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.4rem">
+            High-Yield Key Points
+          </div>
+          <div style="margin-bottom:0.9rem">
+            ${(n.keyPoints || []).map(p => `
+              <div style="display:flex;gap:0.5rem;margin-bottom:0.35rem;font-size:0.82rem;color:var(--text-mid)">
+                <span style="color:var(--success);font-weight:700">&bull;</span>
+                <span>${esc(p)}</span>
+              </div>`).join('')}
+          </div>
+          <div style="font-weight:700;font-size:0.8rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.4rem">
+            Test-Taking Tactical Guidance
+          </div>
+          <div>
+            ${(n.tacticalTips || []).map(t => `
+              <div style="display:flex;gap:0.5rem;margin-bottom:0.35rem;font-size:0.82rem;color:var(--text-mid)">
+                <span style="color:var(--blue);font-weight:700">&bull;</span>
+                <span>${esc(t)}</span>
+              </div>`).join('')}
+          </div>
+        </div>`).join('');
+    } catch (err) {
+      bodyEl.innerHTML = `<p style="color:var(--danger);font-size:0.82rem">${esc(err.message)}</p>`;
+    }
+  }
+
+  await loadAndRender();
+}
+
+async function startTopicAIReattempt(courseId, topicId, containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML = '<div style="background:var(--white);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;text-align:center"><div class="spinner" style="margin:0 auto 0.75rem"></div><div style="font-weight:600;font-size:0.88rem">Generating 10 AI Questions for Attempt 2...</div><p style="font-size:0.75rem;color:var(--text-light);margin-top:2px">Verifying non-duplicate items for fair evaluation.</p></div>';
+
+  try {
+    const data = await apiFetch(`/courses/${courseId}/topics/${topicId}/generate-ai-quiz`, { method: 'POST' });
+    const questions = data.questions || [];
+    if (!questions.length) {
+      container.innerHTML = '<p style="color:var(--danger);font-size:0.82rem">Failed to generate AI questions. Please try again.</p>';
+      return;
+    }
+
+    const qsHtml = questions.map((q, qi) => `
+      <div class="quiz-q" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0.9rem;margin-bottom:0.75rem">
+        <p style="font-weight:600;font-size:0.85rem;margin-bottom:0.5rem">Q${qi + 1}. ${fmtMath(q.q)}</p>
+        ${(q.options || []).map((opt, oi) => `
+          <div class="quiz-opt" data-qi="${qi}" data-oi="${oi}" onclick="pickOpt(this)">
+            <span class="quiz-opt-label">${String.fromCharCode(65 + oi)}</span> ${fmtMath(opt)}
+          </div>`).join('')}
+      </div>`).join('');
+
+    container.innerHTML = `
+      <div style="background:var(--white);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-top:0.75rem">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
+          <span style="font-size:0.78rem;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:0.06em">Attempt 2 of 2 &bull; 10 Fresh AI Questions</span>
+          <span class="badge badge-blue">AI Verified</span>
+        </div>
+        ${qsHtml}
+        <button class="btn btn-primary btn-sm" id="submit-ai-reattempt-btn" style="margin-top:0.5rem">Submit Final Attempt &rarr;</button>
+        <div class="quiz-result" style="margin-top:0.6rem"></div>
+      </div>`;
+
+    container.querySelector('#submit-ai-reattempt-btn').onclick = function() {
+      submitTopicAIReattempt(this, courseId, topicId, questions, container);
+    };
+  } catch (err) {
+    container.innerHTML = `<p style="color:var(--danger);font-size:0.82rem">${esc(err.message)}</p>`;
+  }
+}
+
+async function submitTopicAIReattempt(btn, courseId, topicId, questions, container) {
+  const qEls = [...container.querySelectorAll('.quiz-q')];
+  const answers = qEls.map(qEl => {
+    const sel = qEl.querySelector('.quiz-opt.selected');
+    return sel ? parseInt(sel.dataset.oi, 10) : null;
+  });
+  const blank = answers.filter(a => a === null).length;
+  if (blank && !confirm(`${blank} question(s) are unanswered and will count as wrong. Submit final attempt?`)) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Grading Attempt 2...';
+
+  try {
+    let score = 0;
+    questions.forEach((q, i) => {
+      if (answers[i] !== null && Number(answers[i]) === Number(q.correct)) {
+        score++;
+      }
+    });
+    const total = questions.length;
+    const pct = Math.round(score / total * 100);
+
+    const student = getActiveStudent();
+    const entry = {
+      id: 'qs_' + topicId + '_attempt2',
+      topicId,
+      topic: findTopicById(topicId)?.title || 'Topic Quiz',
+      subject: COURSES[courseId]?.subject || 'General',
+      score,
+      total,
+      date: new Date().toISOString().slice(0, 10),
+      courseId: Number(courseId),
+      isAIRetry: true,
+      attemptNum: 2,
+      feedback: `Attempt 2: ${score}/${total} (${pct}%)`,
+    };
+
+    const existingIndex = (student.quizScores || []).findIndex(q => q.topicId === topicId);
+    if (existingIndex !== -1) {
+      student.quizScores[existingIndex] = entry;
+    } else {
+      student.quizScores.push(entry);
+    }
+
+    const topicObj = findTopicById(topicId);
+    const topicTitle = topicObj?.title || 'Topic Quiz';
+    await apiFetch(`/students/${encodeURIComponent(student.id)}/quiz-scores/ai-retry`, {
+      method: 'POST',
+      body: JSON.stringify({ courseId: Number(courseId), topicId, topicTitle, score, total, attemptNum: 2 })
+    }).catch(() => {});
+
+    setTopicDone(topicId, true);
+
+    qEls.forEach((qEl, qi) => {
+      qEl.querySelectorAll('.quiz-opt').forEach(o => {
+        const oi = parseInt(o.dataset.oi, 10);
+        o.style.pointerEvents = 'none';
+        if (oi === Number(questions[qi].correct)) o.classList.add('correct');
+        else if (oi === answers[qi]) o.classList.add('wrong');
+      });
+    });
+
+    btn.style.display = 'none';
+    const res = container.querySelector('.quiz-result');
+    res.style.cssText = `display:block;padding:0.8rem 1rem;border-radius:var(--radius);font-weight:600;font-size:0.85rem;background:${pct >= 70 ? 'var(--success-light)' : 'var(--danger-light)'};color:${pct >= 70 ? 'var(--success)' : 'var(--danger)'};border:1px solid ${pct >= 70 ? '#bbf7d0' : '#fecaca'}`;
+    res.innerHTML = `Attempt 2 Score: <strong style="font-family:var(--font-mono)">${score}/${total}</strong> (${pct}%) &bull; All 2/2 attempts completed.`;
+
+    showToast('Final attempt recorded.');
+    setTimeout(() => {
+      const topicEl = document.querySelector(`.topic-item[data-id="${topicId}"]`);
+      if (topicEl) topicEl.click();
+    }, 2200);
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Submit Final Attempt →';
+    showToast(err.message || 'Failed to submit attempt.');
+  }
+}
+
+async function openQuizStudyModal(quizId) {
+  let modal = document.getElementById('quiz-study-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'quiz-study-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(3px);padding:1rem';
+    document.body.appendChild(modal);
+  }
+  modal.innerHTML = '<div style="background:var(--white);border-radius:var(--radius-xl);padding:2rem;text-align:center"><div class="spinner" style="margin:0 auto 1rem"></div><div style="font-size:0.9rem;font-weight:600;color:var(--text-dark)">Loading AI Study Guide...</div></div>';
+  modal.style.display = 'flex';
+
+  try {
+    const notes = await apiFetch('/quizzes/' + quizId + '/study-notes');
+    renderStudyGuideModalContent(modal, notes, () => {
+      modal.style.display = 'none';
+      startAIReattemptRunner(quizId);
+    });
+  } catch (err) {
+    modal.innerHTML = `<div style="background:var(--white);padding:2rem;border-radius:var(--radius-xl);text-align:center">
+      <div style="color:var(--danger);margin-bottom:1rem">${esc(err.message)}</div>
+      <button class="btn btn-primary btn-sm" onclick="document.getElementById('quiz-study-modal').style.display='none'">Close</button>
+    </div>`;
+  }
+}
+
+function renderStudyGuideModalContent(modal, notes, onStartQuiz) {
+  modal.innerHTML = `
+    <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:680px;max-height:88vh;display:flex;flex-direction:column;border:1px solid var(--border);box-shadow:var(--shadow-lg);overflow:hidden">
+      <div style="padding:1.25rem 1.5rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--white)">
+        <div>
+          <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">AI Study Tutor &bull; ${esc(notes.subject || 'General')}</div>
+          <h3 style="font-size:1.1rem;color:var(--text-dark);margin-top:2px">${esc(notes.topic || 'Review')}</h3>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">&#215;</button>
+      </div>
+      <div style="padding:1.35rem 1.5rem;overflow-y:auto;flex:1;line-height:1.6">
+        <div style="background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius);padding:1rem;margin-bottom:1rem;font-size:0.83rem;color:var(--text-dark)">
+          ${esc(notes.overview || '')}
+        </div>
+        <div style="font-weight:700;font-size:0.82rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.5rem">
+          High-Yield Key Points
+        </div>
+        <div style="margin-bottom:1.15rem">
+          ${(notes.keyPoints || []).map(p => `
+            <div style="display:flex;gap:0.5rem;margin-bottom:0.4rem;font-size:0.82rem;color:var(--text-mid)">
+              <span style="color:var(--success);font-weight:700">&bull;</span>
+              <span>${esc(p)}</span>
+            </div>`).join('')}
+        </div>
+        <div style="font-weight:700;font-size:0.82rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.5rem">
+          Test-Taking Tactical Guidance
+        </div>
+        <div>
+          ${(notes.tacticalTips || []).map(t => `
+            <div style="display:flex;gap:0.5rem;margin-bottom:0.4rem;font-size:0.82rem;color:var(--text-mid)">
+              <span style="color:var(--blue);font-weight:700">&bull;</span>
+              <span>${esc(t)}</span>
+            </div>`).join('')}
+        </div>
+      </div>
+      <div style="padding:1rem 1.5rem;border-top:1px solid var(--border);background:var(--bg);display:flex;justify-content:space-between;align-items:center">
+        <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Review Notes Only</button>
+        <button class="btn btn-primary btn-sm" id="study-start-quiz-btn">I'm Ready &bull; Start AI Re-attempt &rarr;</button>
+      </div>
+    </div>`;
+
+  const startBtn = modal.querySelector('#study-start-quiz-btn');
+  if (startBtn && onStartQuiz) startBtn.onclick = onStartQuiz;
+}
+
+async function startAIReattemptRunner(quizId) {
+  let modal = document.getElementById('quiz-runner-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'quiz-runner-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;z-index:500;backdrop-filter:blur(3px);padding:1rem';
+    document.body.appendChild(modal);
+  }
+  modal.innerHTML = '<div style="background:var(--white);border-radius:var(--radius-xl);padding:2.5rem;text-align:center"><div class="spinner" style="margin:0 auto 1rem"></div><div style="font-weight:600;font-size:1rem;color:var(--text-dark)">Generating 10 AI Questions for Attempt 2...</div><p style="font-size:0.8rem;color:var(--text-mid);margin-top:0.25rem">Ensuring non-duplicate questions tailored to this topic.</p></div>';
+  modal.style.display = 'flex';
+
+  try {
+    const data = await apiFetch('/quizzes/' + quizId + '/generate-ai-reattempt', { method: 'POST' });
+    _activeRunnerQuiz = {
+      _id: quizId,
+      title: data.title || 'Quiz Re-attempt',
+      timeLimit: data.timeLimit || 15,
+      questions: data.questions || [],
+      isAIRetry: true,
+      attemptNum: 2
+    };
+    _runnerAnswers = new Array(_activeRunnerQuiz.questions.length).fill(null);
+    const timeLimitMins = Number(_activeRunnerQuiz.timeLimit || 0);
+    _runnerSecondsLeft = timeLimitMins > 0 ? timeLimitMins * 60 : 0;
+    renderQuizRunnerScreen();
+
+    if (_runnerSecondsLeft > 0) {
+      if (_runnerTimerInterval) clearInterval(_runnerTimerInterval);
+      _runnerTimerInterval = setInterval(() => {
+        _runnerSecondsLeft--;
+        const timerEl = document.getElementById('runner-timer-val');
+        if (timerEl) {
+          const m = Math.floor(_runnerSecondsLeft / 60);
+          const sec = _runnerSecondsLeft % 60;
+          timerEl.textContent = String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+          const badge = document.getElementById('runner-timer-badge');
+          if (badge && _runnerSecondsLeft <= 120) badge.classList.add('urgent');
+        }
+        if (_runnerSecondsLeft <= 0) {
+          clearInterval(_runnerTimerInterval);
+          submitQuizRunner(true);
+        }
+      }, 1000);
+    }
+  } catch (err) {
+    modal.innerHTML = `<div style="background:var(--white);padding:2rem;border-radius:var(--radius-xl);text-align:center">
+      <div style="color:var(--danger);margin-bottom:1rem">${esc(err.message)}</div>
+      <button class="btn btn-primary btn-sm" onclick="closeQuizRunnerModal()">Close</button>
+    </div>`;
   }
 }
 
@@ -2005,13 +2871,18 @@ function renderSchedule() {
     if (!classes.length) return '';
     const rows = classes.map(r => {
       const meetUrl = (r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '')).trim();
-      return `<div class="day-class" style="${meetUrl ? 'cursor:pointer;' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : ''}>
+      return `<div class="day-class" style="${meetUrl ? 'cursor:pointer;' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : ''} title="${meetUrl ? 'Click to open class link' : ''}">
         <div class="class-time">${esc(r.time)}</div>
-        <div class="class-info" style="flex:1">
+        <div class="class-info" style="flex:1;min-width:0">
           <h4>${esc(r.subject)} <span class="badge ${r.type === 'physical' ? 'badge-green' : 'badge-blue'}">${r.type === 'physical' ? 'Physical' : 'Online'}</span></h4>
-          <p>${esc(r.room || (r.type === 'online' ? 'Online Class' : 'TBA'))}</p>
+          <p>${esc(r.room || (r.type === 'online' ? 'Online Class' : 'TBA'))} &bull; ${esc(r.duration || 60)} min</p>
+          ${meetUrl ? `<div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--text-mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px;margin-top:2px" title="${escAttr(meetUrl)}">🔗 ${esc(meetUrl)}</div>` : ''}
         </div>
-        ${meetUrl ? `<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" onclick="event.stopPropagation()" style="font-size:0.75rem;padding:0.25rem 0.65rem">Join Online &rarr;</a>` : ''}
+        ${meetUrl ? `
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0" onclick="event.stopPropagation()">
+            <button class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.25rem 0.55rem;border:1px solid var(--border)" title="Copy Link to Clipboard">📋 Copy Link</button>
+            <a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="font-size:0.75rem;padding:0.25rem 0.65rem">Join Online &rarr;</a>
+          </div>` : ''}
       </div>`;
     }).join('');
     return `<div class="day-card"><div class="day-card-head ${day === today ? 'today' : ''}">${day}${day === today ? ' - Today' : ''}</div>${rows}</div>`;
@@ -2039,30 +2910,54 @@ function renderAttendance() {
   const student = getActiveStudent();
   const tbody   = document.getElementById('attendance-tbody');
   const overall = document.getElementById('att-overall');
+  if (!student) return;
 
   if (tbody) {
-    const detail = student.attendanceDetail || [];
+    let detail = (student.attendanceDetail && student.attendanceDetail.length) ? [...student.attendanceDetail] : [];
+    
+    // Ensure every enrolled course subject is guaranteed to show in summary table
+    if ((student.enrolledCourseIds || []).length) {
+      const knownSubjects = new Set(detail.map(d => d.subject));
+      (student.enrolledCourseIds || []).forEach(cid => {
+        const c = COURSES[cid];
+        if (c && c.subject && !knownSubjects.has(c.subject)) {
+          detail.push({ subject: c.subject, total: 0, attended: 0, missed: 0 });
+          knownSubjects.add(c.subject);
+        }
+      });
+    }
+
     tbody.innerHTML = detail.length ? detail.map(row => {
-      const pct = row.total ? Math.round(row.attended / row.total * 100) : 0;
-      const color  = pct >= 85 ? 'var(--success)' : pct >= 75 ? 'var(--warning)' : 'var(--danger)';
-      const status = pct >= 85 ? 'Good' : pct >= 75 ? 'Low' : 'Critical';
+      const total = row.total || 0;
+      const attended = row.attended || 0;
+      const missed = row.missed || 0;
+      const hasClasses = total > 0;
+      const pct = hasClasses ? Math.round((attended / total) * 100) : 100;
+      const pctDisplay = hasClasses ? `${pct}%` : 'No Classes';
+      const color  = !hasClasses ? 'var(--text-mid)' : pct >= 85 ? 'var(--success)' : pct >= 75 ? 'var(--warning)' : 'var(--danger)';
+      const status = !hasClasses ? 'Not Started' : pct >= 85 ? 'Eligible' : pct >= 75 ? 'Low' : 'Critical';
+      const badgeClass = !hasClasses ? 'badge-ghost' : pct >= 85 ? 'badge-green' : pct >= 75 ? 'badge-orange' : 'badge-red';
+
       return `<tr>
         <td><strong>${esc(row.subject)}</strong></td>
-        <td style="color:var(--success);font-weight:600;font-family:var(--font-mono)">${esc(row.attended)}</td>
-        <td style="color:var(--danger);font-weight:600;font-family:var(--font-mono)">${esc(row.missed)}</td>
-        <td style="font-family:var(--font-mono)">${esc(row.total)}</td>
+        <td style="color:${hasClasses ? 'var(--success)' : 'var(--text-mid)'};font-weight:600;font-family:var(--font-mono)">${esc(attended)}</td>
+        <td style="color:${hasClasses ? 'var(--danger)' : 'var(--text-mid)'};font-weight:600;font-family:var(--font-mono)">${esc(missed)}</td>
+        <td style="font-family:var(--font-mono)">${esc(total)}</td>
         <td><div style="display:flex;align-items:center;gap:8px">
-          <div class="progress-track" style="width:70px"><div class="progress-fill" style="width:${pct}%;background:${color}"></div></div>
-          <strong style="color:${color};font-family:var(--font-mono)">${pct}%</strong>
+          <div class="progress-track" style="width:70px;background:#e2e8f0;height:7px;border-radius:4px;overflow:hidden">
+            <div class="progress-fill" style="width:${hasClasses ? pct : 0}%;height:100%;background:${color}"></div>
+          </div>
+          <strong style="color:${color};font-family:var(--font-mono);font-size:0.8rem">${pctDisplay}</strong>
         </div></td>
-        <td><span class="badge ${pct >= 85 ? 'badge-green' : pct >= 75 ? 'badge-orange' : 'badge-red'}">${status}</span></td>
+        <td><span class="badge ${badgeClass}">${status}</span></td>
       </tr>`;
-    }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-light);padding:1.5rem;font-size:0.82rem">No classes have been marked yet.</td></tr>';
+    }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-light);padding:1.5rem;font-size:0.82rem">No registered courses found.</td></tr>';
   }
 
   if (overall) {
-    overall.textContent = (student.attendance || 0) + '%';
-    overall.style.color = student.attendance >= 85 ? 'var(--success)' : 'var(--warning)';
+    const overallPct = student.attendance != null ? student.attendance : 100;
+    overall.textContent = overallPct + '%';
+    overall.style.color = overallPct >= 85 ? 'var(--success)' : overallPct >= 75 ? 'var(--warning)' : 'var(--danger)';
   }
 
   const atbody = document.getElementById('assignment-tbody');
@@ -2138,7 +3033,7 @@ function renderPerformance() {
     const oColor   = progress >= 75 ? 'var(--success)' : progress >= 60 ? 'var(--warning)' : 'var(--danger)';
 
     const courseTopicIds = new Set(allTopics(courseId).map(t => t.id));
-    const quizzes   = student.quizScores.filter(q => courseTopicIds.has(q.topicId));
+    const quizzes   = (student.quizScores || []).filter(q => q.courseId === courseId || courseTopicIds.has(q.topicId));
     const quizTotal = quizzes.reduce((a, b) => a + b.total, 0);
     const quizGot   = quizzes.reduce((a, b) => a + b.score, 0);
     const quizPct   = quizTotal ? Math.round(quizGot / quizTotal * 100) : 0;
@@ -2210,14 +3105,30 @@ function renderPerformance() {
         <div style="margin-top:0.9rem;border-top:1px solid var(--border);padding-top:0.75rem">
           <div style="font-size:0.65rem;text-transform:uppercase;letter-spacing:.07em;
                       color:var(--text-light);margin-bottom:0.4rem">Quiz History</div>
-          ${quizzes.map(q => `
-            <div style="display:flex;justify-content:space-between;font-size:0.78rem;
-                        padding:2px 0;font-family:var(--font-mono)">
-              <span style="font-family:var(--font-body);color:var(--text-mid)">${esc(q.topic)}</span>
-              <strong style="color:${q.score / q.total >= 0.7 ? 'var(--success)' : 'var(--danger)'}">
-                ${q.score}/${q.total}
+          ${quizzes.map(q => {
+            const pct = q.total ? Math.round(q.score / q.total * 100) : 0;
+            const ok = pct >= 70;
+            const rawTopic = q.topic || '';
+            let cleanTopic = rawTopic.startsWith('AI Practice - ')
+              ? (q.topicId ? (findTopicById(q.topicId)?.title || rawTopic.replace('AI Practice - ', '')) : rawTopic.replace('AI Practice - ', ''))
+              : (rawTopic || (q.topicId ? (findTopicById(q.topicId)?.title || 'Topic Quiz') : 'Topic Quiz'));
+            if (cleanTopic.toLowerCase() === (course.subject || '').toLowerCase() || cleanTopic.toLowerCase() === 'mathematics') {
+              const matchedTopic = q.topicId ? findTopicById(q.topicId) : allTopics(courseId)[0];
+              cleanTopic = matchedTopic ? matchedTopic.title : 'Review Quiz';
+            }
+            const targetTopicId = q.topicId || '';
+            return `
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;
+                        padding:6px 0;border-bottom:1px dashed var(--border)">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-family:var(--font-body);color:var(--text-dark);font-weight:500">${esc(cleanTopic)}</span>
+                <span class="badge ${q.attemptNum > 1 ? 'badge-blue' : 'badge-ghost'}" style="font-size:0.65rem;padding:0.12rem 0.45rem">Attempt ${q.attemptNum || 1}</span>
+              </div>
+              <strong style="font-family:var(--font-mono);font-size:0.82rem;color:${ok ? 'var(--success)' : 'var(--danger)'}">
+                ${q.score}/${q.total} (${pct}%)
               </strong>
-            </div>`).join('')}
+            </div>`;
+          }).join('')}
         </div>` : ''}
 
         ${needsReview ? `
@@ -2288,7 +3199,7 @@ function renderPerformance() {
 /** Renders the teacher home dashboard: stat cards, course list, pending-grading queue, today's classes, and recent activity table. */
 function renderTeacherDashboard() {
   const courseIds = getTeacherCourseIds();
-  const myCourses = courseIds.map(id => COURSES[id]).filter(Boolean);
+  const myCourses = coursesToRender || courseIds.map(id => COURSES[id]).filter(Boolean);
   const me = getActiveTeacher();
   setText('t-welcome', me ? 'Welcome, ' + firstName(me.name) : 'Welcome');
   setText('t-subject-label', myCourses.length
@@ -2438,11 +3349,25 @@ function renderTeacherDashboard() {
 }
 
 /** Renders the teacher's "My Courses" grid, one card per course with quick stats and edit/students/grading shortcuts. */
-function renderTeacherCourses() {
+function renderTeacherCourses(coursesToRender = null) {
   const grid = document.getElementById('teacher-courses-grid');
   if (!grid) return;
   grid.innerHTML = '';
   const courseIds = getTeacherCourseIds();
+  // Populate filter dropdowns once if present
+  const tSubjSel = document.getElementById('teacher-course-filter-subject');
+  if (tSubjSel && tSubjSel.options.length <= 1) {
+    const myAll = courseIds.map(id => COURSES[id]).filter(Boolean);
+    const subjects = [...new Set(myAll.map(c => c.subject).filter(Boolean))].sort();
+    subjects.forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = s; tSubjSel.appendChild(o); });
+  }
+  const tBatchSel = document.getElementById('teacher-course-filter-batch');
+  if (tBatchSel && tBatchSel.options.length <= 1) {
+    const myAll = courseIds.map(id => COURSES[id]).filter(Boolean);
+    const bIds = [...new Set(myAll.map(c => c.batchId).filter(Boolean))];
+    bIds.forEach(bid => { const b = BATCHES.find(x => x.id === bid); if (b) { const o = document.createElement('option'); o.value = b.id; o.textContent = b.name; tBatchSel.appendChild(o); } });
+  }
+
   const myCourses = courseIds.map(id => COURSES[id]).filter(Boolean);
 
   if (!myCourses.length) {
@@ -2744,8 +3669,14 @@ async function updateContentField(cid, wi, ti, ci, field, value) {
 function openQuizEditor(cid, wi, ti, ci) {
   const topic   = COURSES[cid].weeks[wi].topics[ti];
   const content = topic.contents[ci];
-  const questions = content.questions || [];
-  questions.forEach(q => { if (q.ans === undefined) q.ans = Number.isInteger(q.correct) ? q.correct : 0; });
+  if (!content.questions || !Array.isArray(content.questions)) {
+    content.questions = [];
+  }
+  const questions = content.questions;
+  questions.forEach(q => {
+    if (!q.options || !Array.isArray(q.options) || q.options.length < 2) q.options = ['', '', '', ''];
+    if (q.ans === undefined) q.ans = Number.isInteger(q.correct) ? q.correct : 0;
+  });
 
   let modal = document.getElementById('quiz-editor-modal');
   if (!modal) {
@@ -2753,42 +3684,43 @@ function openQuizEditor(cid, wi, ti, ci) {
     modal.id = 'quiz-editor-modal';
     document.body.appendChild(modal);
   }
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:500;backdrop-filter:blur(2px);padding:1rem';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(2px);padding:1rem';
   modal.style.display = 'flex';
 
   const renderQs = () => questions.map((q, qi) => `
-    <div style="border:1px solid var(--border);border-radius:var(--radius);
-                padding:0.75rem;margin-bottom:0.5rem;background:var(--bg)">
-      <div style="display:flex;gap:0.5rem;margin-bottom:0.5rem">
-        <input type="text" class="form-control" style="font-size:0.78rem;flex:1"
+    <div class="quiz-editor-qblock" style="border:1px solid var(--border);border-radius:var(--radius);
+                padding:0.85rem;margin-bottom:0.75rem;background:var(--bg)">
+      <div style="display:flex;gap:0.5rem;margin-bottom:0.5rem;align-items:center">
+        <span style="font-weight:700;font-size:0.75rem;color:var(--text-dark)">Q${qi + 1}.</span>
+        <input type="text" class="form-control quiz-q-input" style="font-size:0.78rem;flex:1"
           value="${esc(q.q || '')}" placeholder="Question text"
-          onchange="COURSES[${cid}].weeks[${wi}].topics[${ti}].contents[${ci}].questions[${qi}].q=this.value">
-        <button class="btn btn-danger btn-sm" style="padding:0.2rem 0.4rem"
+          oninput="COURSES[${cid}].weeks[${wi}].topics[${ti}].contents[${ci}].questions[${qi}].q=this.value">
+        <button class="btn btn-danger btn-sm" style="padding:0.2rem 0.5rem" title="Remove question"
           onclick="removeQuizQuestion(${cid},${wi},${ti},${ci},${qi})">&#215;</button>
       </div>
-      ${q.options.map((opt, oi) => `
-        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:3px">
+      ${(q.options || ['', '', '', '']).map((opt, oi) => `
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:4px">
           <input type="radio" name="ans-${qi}" value="${oi}" ${q.ans === oi ? 'checked' : ''}
             onchange="COURSES[${cid}].weeks[${wi}].topics[${ti}].contents[${ci}].questions[${qi}].ans=${oi}"
             title="Mark as correct answer">
-          <input type="text" class="form-control" style="font-size:0.75rem;flex:1"
+          <input type="text" class="form-control quiz-opt-input" style="font-size:0.75rem;flex:1"
             value="${esc(opt)}" placeholder="Option ${String.fromCharCode(65 + oi)}"
-            onchange="COURSES[${cid}].weeks[${wi}].topics[${ti}].contents[${ci}].questions[${qi}].options[${oi}]=this.value">
+            oninput="COURSES[${cid}].weeks[${wi}].topics[${ti}].contents[${ci}].questions[${qi}].options[${oi}]=this.value">
         </div>`).join('')}
-      <div style="font-size:0.65rem;color:var(--text-light);margin-top:4px">
-        ● Select the radio button next to the correct answer
+      <div style="font-size:0.68rem;color:var(--text-light);margin-top:4px">
+        ● Select radio button for correct answer
       </div>
     </div>`).join('');
 
   modal.innerHTML = `
-    <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:520px;
+    <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:560px;
                 max-height:85vh;overflow-y:auto;box-shadow:var(--shadow-lg);border:1px solid var(--border)">
       <div style="padding:1.25rem 1.4rem;border-bottom:1px solid var(--border);
                   display:flex;align-items:center;justify-content:space-between;
                   position:sticky;top:0;background:var(--white);z-index:10">
         <div>
-          <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Quiz Editor</div>
-          <div style="font-weight:600">${esc(topic.title)}</div>
+          <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Topic Quiz Editor</div>
+          <div style="font-weight:600;font-size:0.95rem">${esc(topic.title)}</div>
         </div>
         <div style="display:flex;gap:6px">
           <button class="btn btn-primary btn-sm"
@@ -2797,41 +3729,99 @@ function openQuizEditor(cid, wi, ti, ci) {
             onclick="document.getElementById('quiz-editor-modal').style.display='none'">Close</button>
         </div>
       </div>
+      <div style="padding:0.75rem 1.4rem;background:#f8fafc;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:0.76rem;color:var(--text-mid)">${questions.length} question(s) defined</span>
+        <button class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.25rem 0.6rem"
+          onclick="aiGenerateTopicQuestionsForTeacher(${cid},${wi},${ti},${ci})">✨ AI Generate 10 MCQs</button>
+      </div>
       <div style="padding:1.25rem" id="quiz-questions-body">
         ${renderQs()}
-        ${!questions.length ? '<p style="text-align:center;color:var(--text-light);padding:1rem">No questions yet.</p>' : ''}
+        ${!questions.length ? '<p style="text-align:center;color:var(--text-light);padding:1.5rem">No questions defined yet. Add questions manually or click "AI Generate 10 MCQs".</p>' : ''}
       </div>
-      <div style="padding:1rem 1.4rem;border-top:1px solid var(--border);background:var(--bg)">
+      <div style="padding:1rem 1.4rem;border-top:1px solid var(--border);background:var(--bg);display:flex;gap:0.5rem">
         <button class="btn btn-outline btn-full btn-sm"
           onclick="addQuizQuestion(${cid},${wi},${ti},${ci})">+ Add Question</button>
       </div>
     </div>`;
 }
 
+async function aiGenerateTopicQuestionsForTeacher(cid, wi, ti, ci) {
+  const topic = COURSES[cid].weeks[wi].topics[ti];
+  try {
+    showToast('Generating 10 AI questions...');
+    const data = await apiFetch(`/courses/${cid}/topics/${topic.id}/generate-ai-quiz`, { method: 'POST' });
+    if (data && Array.isArray(data.questions)) {
+      COURSES[cid].weeks[wi].topics[ti].contents[ci].questions = data.questions.map(q => ({
+        q: q.q,
+        options: q.options || ['', '', '', ''],
+        ans: q.correct || 0,
+        explanation: q.explanation || ''
+      }));
+      openQuizEditor(cid, wi, ti, ci);
+      showToast('10 AI questions loaded! Review and click Save Quiz.');
+    }
+  } catch (err) {
+    showToast(err.message || 'Failed to generate questions.');
+  }
+}
+
 function addQuizQuestion(cid, wi, ti, ci) {
+  if (!COURSES[cid].weeks[wi].topics[ti].contents[ci].questions) {
+    COURSES[cid].weeks[wi].topics[ti].contents[ci].questions = [];
+  }
   COURSES[cid].weeks[wi].topics[ti].contents[ci].questions.push({ q: '', options: ['', '', '', ''], ans: 0 });
   openQuizEditor(cid, wi, ti, ci);
 }
 function removeQuizQuestion(cid, wi, ti, ci, qi) {
-  COURSES[cid].weeks[wi].topics[ti].contents[ci].questions.splice(qi, 1);
+  if (COURSES[cid].weeks[wi].topics[ti].contents[ci].questions) {
+    COURSES[cid].weeks[wi].topics[ti].contents[ci].questions.splice(qi, 1);
+  }
   openQuizEditor(cid, wi, ti, ci);
 }
 
 async function saveQuizEditor(cid, wi, ti, ci) {
-  const content = COURSES[cid].weeks[wi].topics[ti].contents[ci];
-  const questions = (content.questions || []).map(q => ({
-    q: q.q,
-    options: q.options,
-    correct: q.ans,
-    explanation: q.explanation || '',
-  }));
+  const container = document.getElementById('quiz-questions-body');
+  const qBlocks = container ? [...container.querySelectorAll('.quiz-editor-qblock')] : [];
+  let questions = [];
+
+  if (qBlocks.length) {
+    questions = qBlocks.map((qb, qi) => {
+      const qInput = qb.querySelector('.quiz-q-input');
+      const qText = qInput ? qInput.value.trim() : '';
+      const optInputs = [...qb.querySelectorAll('.quiz-opt-input')];
+      const options = optInputs.map(oi => oi.value.trim()).filter(Boolean);
+      const radio = qb.querySelector(`input[name="ans-${qi}"]:checked`);
+      const ansIdx = radio ? parseInt(radio.value, 10) : 0;
+      return { q: qText, options, correct: Math.min(ansIdx, Math.max(0, options.length - 1)), explanation: '' };
+    });
+  } else {
+    const content = COURSES[cid].weeks[wi].topics[ti].contents[ci];
+    questions = (content.questions || []).map(q => ({
+      q: String(q.q || '').trim(),
+      options: (q.options || []).map(o => String(o).trim()).filter(Boolean),
+      correct: Number.isInteger(q.ans) ? q.ans : (Number.isInteger(q.correct) ? q.correct : 0),
+      explanation: q.explanation || ''
+    }));
+  }
+
+  for (let i = 0; i < questions.length; i++) {
+    if (!questions[i].q) {
+      showToast(`Question ${i + 1} needs question text.`);
+      return;
+    }
+    if (questions[i].options.length < 2) {
+      showToast(`Question ${i + 1} needs at least 2 non-empty options.`);
+      return;
+    }
+  }
+
   try {
     COURSES[cid] = await apiFetch(`/courses/${cid}/weeks/${wi}/topics/${ti}/contents/${ci}/questions`, {
       method: 'PUT', body: JSON.stringify({ questions }),
     });
     document.getElementById('quiz-editor-modal').style.display = 'none';
     renderEditorBody(cid);
-    showToast('Quiz saved.');
+    showToast(`Quiz saved (${questions.length} questions).`);
   } catch (err) {
     showToast(err.message);
   }
@@ -3524,15 +4514,22 @@ function renderTeacherSchedule() {
                         .sort((a, b) => String(a.row.time).localeCompare(String(b.row.time)));
     const isToday = day === today;
     const rows = classes.length
-      ? classes.map(({ row: r, idx }) => `
-      <div class="day-class" style="cursor:pointer" onclick="editClass(${idx})">
-        <div class="class-time">${esc(r.time)}</div>
-        <div class="class-info" style="flex:1">
-          <h4>${esc(r.subject || 'Unknown subject')} <span class="badge ${r.type === 'online' ? 'badge-blue' : 'badge-green'}">${esc(r.type || '')}</span></h4>
-          <p>${esc(r.course || '')}${r.course ? ' · ' : ''}${esc(r.room || 'TBA')} · ${esc(r.duration || 0)}min</p>
-        </div>
-        <span style="font-size:0.7rem;color:var(--text-light);font-family:var(--font-mono)">edit</span>
-      </div>`).join('')
+      ? classes.map(({ row: r, idx }) => {
+          const meetUrl = (r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '')).trim();
+          return `
+          <div class="day-class" style="${meetUrl ? 'cursor:pointer' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : `onclick="editClass(${idx})"`} title="${meetUrl ? 'Click to open meeting link' : 'Click to edit class'}">
+            <div class="class-time">${esc(r.time)}</div>
+            <div class="class-info" style="flex:1;min-width:0">
+              <h4>${esc(r.subject || 'Unknown subject')} <span class="badge ${r.type === 'online' ? 'badge-blue' : 'badge-green'}">${esc(r.type || '')}</span></h4>
+              <p>${esc(r.course || '')}${r.course ? ' · ' : ''}${esc(r.room || 'TBA')} · ${esc(r.duration || 0)} min</p>
+              ${meetUrl ? `<div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--text-mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;margin-top:2px" title="${escAttr(meetUrl)}">Link: ${esc(meetUrl)}</div>` : ''}
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
+              ${meetUrl ? `<button class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.22rem 0.5rem;border:1px solid var(--border)" title="Copy Link to Clipboard">Copy Link</button>` : ''}
+              <button class="btn btn-outline btn-sm" onclick="editClass(${idx})" style="font-size:0.7rem;padding:0.22rem 0.5rem">Edit</button>
+            </div>
+          </div>`;
+        }).join('')
       : '<p style="color:var(--text-light);font-size:0.78rem;padding:0.85rem 0.9rem">No classes.</p>';
     html += `<div class="day-card"><div class="day-card-head ${isToday ? 'today' : ''}">${day}${isToday ? ' - Today' : ''}</div>${rows}</div>`;
   });
@@ -3580,6 +4577,8 @@ function openAddClassModal() {
   document.getElementById('acm-type').value = 'physical';
   document.getElementById('acm-time').value = '09:00';
   document.getElementById('acm-room').value = '';
+  const linkEl = document.getElementById('acm-link');
+  if (linkEl) linkEl.value = '';
   document.getElementById('acm-duration').value = '90';
   document.getElementById('acm-delete-btn').style.display = 'none';
   clearFieldErrors('add-class-modal');
@@ -3606,6 +4605,10 @@ function editClass(idx) {
   document.getElementById('acm-time').value     = r.time || '09:00';
   document.getElementById('acm-type').value     = r.type || 'physical';
   document.getElementById('acm-room').value     = r.room || '';
+  const linkEl = document.getElementById('acm-link');
+  if (linkEl) {
+    linkEl.value = r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '');
+  }
   document.getElementById('acm-duration').value = r.duration || 90;
   document.getElementById('acm-delete-btn').style.display = 'inline-flex';
   clearFieldErrors('add-class-modal');
@@ -3615,9 +4618,11 @@ function editClass(idx) {
 function toggleRoomField() {
   const type = document.getElementById('acm-type')?.value;
   const label = document.getElementById('acm-room-label');
-  if (label) label.textContent = type === 'online' ? 'Meeting Link / Platform' : 'Room / Hall';
+  if (label) label.textContent = type === 'online' ? 'Meeting Platform / Note (e.g. Google Meet)' : 'Room / Hall';
   const input = document.getElementById('acm-room');
-  if (input) input.placeholder = type === 'online' ? 'e.g. Zoom link' : 'e.g. Hall A';
+  if (input) input.placeholder = type === 'online' ? 'e.g. Google Meet' : 'e.g. Hall A';
+  const linkGroup = document.getElementById('acm-link-group');
+  if (linkGroup) linkGroup.style.display = type === 'online' ? 'block' : 'none';
 }
 
 async function submitAddClass() {
@@ -3626,7 +4631,9 @@ async function submitAddClass() {
   const day      = document.getElementById('acm-day').value;
   const time     = document.getElementById('acm-time').value;
   const type     = document.getElementById('acm-type').value;
-  const room     = document.getElementById('acm-room').value.trim();
+  let room       = document.getElementById('acm-room').value.trim();
+  const linkInput= document.getElementById('acm-link');
+  let link       = linkInput ? linkInput.value.trim() : '';
   const duration = document.getElementById('acm-duration').value;
 
   clearFieldErrors('add-class-modal');
@@ -3636,11 +4643,15 @@ async function submitAddClass() {
   }
   if (!time) { setFieldError('acm-time', 'Pick a start time.'); return; }
 
-  // `subject` is deliberately NOT sent. The server derives it from the course, so
-  // it is always a real Subject name. This used to be computed here as
-  // `c ? c.subject : course` - and that fallback wrote the COURSE TITLE into the
-  // subject field whenever the title lookup missed, producing schedule rows whose
-  // "subject" matched nothing in the Subject collection.
+  if (type === 'online') {
+    if (!link && /^https?:\/\//i.test(room)) {
+      link = room;
+    }
+    if (!room) {
+      room = 'Online Class';
+    }
+  }
+
   const payload = { courseId: Number(courseId), day, time, type, room, link, duration: Number(duration) };
   const course  = COURSES[Number(courseId)];
 
@@ -3827,7 +4838,17 @@ function openAdminStudentModal(sid) {
     delBtn.style.display = 'inline-flex';
     set('asm-id', s.id);
     set('asm-name', s.name);
-    set('asm-rollNo', s.rollNo);
+    set('asm-rollNo', formatRollNoInput(s.rollNo));
+    const prev = document.getElementById('asm-roll-preview');
+    if (prev) prev.textContent = s.rollNo || '-';
+    const rollInp = document.getElementById('asm-rollNo');
+    if (rollInp) rollInp.disabled = true;
+    const autoBtn = document.getElementById('asm-auto-roll-btn');
+    if (autoBtn) autoBtn.style.display = 'none';
+    const lockNote = document.getElementById('asm-roll-lock-note');
+    if (lockNote) lockNote.style.display = 'inline';
+    const rollStatus = document.getElementById('asm-roll-status');
+    if (rollStatus) { rollStatus.textContent = 'Permanent ID'; rollStatus.style.color = 'var(--text-mid)'; }
     set('asm-email', s.email);
     set('asm-phone', s.phone);
     set('asm-cnic', s.cnic);
@@ -3840,10 +4861,25 @@ function openAdminStudentModal(sid) {
     set('asm-totalFee', s.totalFee);
     set('asm-paidAmount', s.paidAmount);
     set('asm-attendance', s.attendance);
-    if (pwWrap) pwWrap.style.display = 'none';
+    if (pwWrap) {
+      pwWrap.style.display = 'block';
+      const hdr = document.getElementById('asm-pw-header'); if (hdr) hdr.textContent = 'Account Credentials';
+      const lbl = document.getElementById('asm-pw-label'); if (lbl) lbl.textContent = 'Change Student Password';
+      const inp = document.getElementById('asm-password'); if (inp) { inp.placeholder = 'Leave blank to keep current password'; inp.value = ''; }
+      const hnt = document.getElementById('asm-pw-hint'); if (hnt) hnt.textContent = 'Enter a new password (min 8 chars) or use Reset Password below to generate a temporary password.';
+    }
+    const resetPwBtn = document.getElementById('asm-reset-pw-btn'); if (resetPwBtn) resetPwBtn.style.display = 'inline-flex';
   } else {
     titleEl.textContent = 'Add Student';
     delBtn.style.display = 'none';
+    const rollInp = document.getElementById('asm-rollNo');
+    if (rollInp) rollInp.disabled = false;
+    const autoBtn = document.getElementById('asm-auto-roll-btn');
+    if (autoBtn) autoBtn.style.display = 'inline-flex';
+    const lockNote = document.getElementById('asm-roll-lock-note');
+    if (lockNote) lockNote.style.display = 'none';
+    const rollStatus = document.getElementById('asm-roll-status');
+    if (rollStatus) { rollStatus.textContent = ''; }
     ['asm-id', 'asm-name', 'asm-rollNo', 'asm-email', 'asm-phone', 'asm-cnic', 'asm-dob',
      'asm-previousSchool', 'asm-guardianName', 'asm-guardianPhone', 'asm-city',
      'asm-address', 'asm-totalFee', 'asm-password'].forEach(id => set(id, ''));
@@ -3852,7 +4888,15 @@ function openAdminStudentModal(sid) {
     // no attendance record supported, so a brand-new student appeared to have
     // been present at classes that hadn't happened.
     set('asm-attendance', '0');
-    if (pwWrap) pwWrap.style.display = 'block';
+    if (pwWrap) {
+      pwWrap.style.display = 'block';
+      const hdr = document.getElementById('asm-pw-header'); if (hdr) hdr.textContent = 'Login Credentials';
+      const lbl = document.getElementById('asm-pw-label'); if (lbl) lbl.textContent = 'Temporary Password';
+      const inp = document.getElementById('asm-password'); if (inp) { inp.placeholder = 'Leave blank to auto-generate'; inp.value = ''; }
+      const hnt = document.getElementById('asm-pw-hint'); if (hnt) hnt.textContent = 'Minimum 8 characters. If blank, one is auto-generated upon saving.';
+    }
+    const resetPwBtn = document.getElementById('asm-reset-pw-btn'); if (resetPwBtn) resetPwBtn.style.display = 'none';
+    autoGenerateRollNo();
   }
   syncEntryTestFromBatch();
   const rb = document.getElementById('asm-reset-btn'); if (rb) rb.style.display = s ? 'inline-flex' : 'none';
@@ -3884,7 +4928,7 @@ async function saveAdminStudent() {
   // the matching `asm-<key>` input.
   const raw = {
     name: fv('asm-name'),
-    rollNo: fv('asm-rollNo'),
+    rollNo: fullRollNoValue(fv('asm-rollNo')),
     email: fv('asm-email'),
     phone: fv('asm-phone'),
     cnic: fv('asm-cnic'),
@@ -3920,29 +4964,32 @@ async function saveAdminStudent() {
   }
 
   const password = fv('asm-password').trim();
-  if (!id && password && password.length < 6) {
+  if (password && password.length < 8) {
     setFieldError('asm-password', 'Must be at least 8 characters, or leave blank.');
-    showToast('Password must be at least 8 characters, or leave it blank to generate one.');
+    showToast('Password must be at least 8 characters, or leave it blank.');
     return;
   }
 
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
     if (id) {
+      if (password) values.password = password;
       const updated = await apiFetchDetailed(`/students/${encodeURIComponent(id)}`, {
         method: 'PUT', body: JSON.stringify(values),
       });
       const idx = STUDENTS_DB.findIndex(s => s.id === id);
       if (idx !== -1) STUDENTS_DB[idx] = updated; else STUDENTS_DB.push(updated);
+      saveToCache();
       closeAdminStudentModal();
       renderAdminStudents();
-      showToast('Student updated.');
+      showToast(password ? 'Student details and password updated.' : 'Student updated.');
     } else {
       const created = await apiFetchDetailed('/students', {
         method: 'POST',
         body: JSON.stringify({ ...values, ...(password ? { password } : {}) }),
       });
       STUDENTS_DB.push(created.student);
+      saveToCache();
       closeAdminStudentModal();
       renderAdminStudents();
       // `created` only exists in this branch. The old code read
@@ -3970,6 +5017,36 @@ async function saveAdminStudent() {
 }
 
 function deleteCurrentStudent() { const id = fv('asm-id'); if (id) deleteStudent(id); }
+
+async function resetCurrentStudentPassword() {
+  const sid = fv('asm-id');
+  if (!sid) return;
+  const s = STUDENTS_DB.find(x => x.id === sid);
+  if (!s) return;
+  const typedPw = (document.getElementById('asm-password')?.value || '').trim();
+  if (typedPw && typedPw.length < 8) {
+    showToast('Password must be at least 8 characters long.');
+    return;
+  }
+  if (!confirm(`Reset login password for ${s.name} (${s.email})?`)) return;
+
+  try {
+    const res = await apiFetchDetailed(`/students/${encodeURIComponent(sid)}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ password: typedPw || undefined }),
+    });
+    showCredentials({
+      title: 'Student password reset',
+      name: s.name,
+      email: res.email || s.email,
+      password: res.tempPassword,
+    });
+    document.getElementById('asm-password').value = '';
+    showToast('Student password reset successfully.');
+  } catch (err) {
+    showToast(err.message || 'Failed to reset student password.');
+  }
+}
 
 async function deleteStudent(sid) {
   const s = STUDENTS_DB.find(x => x.id === sid);
@@ -4196,6 +5273,7 @@ async function saveAdminTeacher() {
       });
       const idx = TEACHERS_DB.findIndex(t => t.id === id);
       if (idx !== -1) TEACHERS_DB[idx] = updated; else TEACHERS_DB.push(updated);
+      saveToCache();
       closeAdminTeacherModal();
       renderAdminTeachers();
       showToast('Teacher updated.');
@@ -4205,6 +5283,7 @@ async function saveAdminTeacher() {
         body: JSON.stringify({ ...values, ...(password ? { password } : {}) }),
       });
       TEACHERS_DB.push(created.teacher);
+      saveToCache();
       closeAdminTeacherModal();
       renderAdminTeachers();
       // The generated password is shown exactly once and never again - it's
@@ -4257,6 +5336,7 @@ async function deleteTeacher(tid) {
   // Batches may have lost an assignment, so refresh them from the server
   // rather than trusting the copy in memory.
   await refreshCourseRelatedData();
+  saveToCache();
   renderAdminTeachers();
   showToast('Teacher removed.');
 }
@@ -4949,13 +6029,18 @@ function syncEntryTestFromBatch() {
   const batch = BATCHES.find(b => b.name === bSel.value);
   etSel.value = batch && [...etSel.options].some(o => o.value === batch.entryTest) ? batch.entryTest : '';
   etSel.disabled = true;
+
+  // On new student creation, refresh roll preview when batch changes
+  if (!document.getElementById('asm-id')?.value) {
+    autoGenerateRollNo();
+  }
 }
 
 
 // ── Batch CRUD (one teacher per subject, via `subjectTeachers`) ────────────
 
 /** Renders the admin Batches stat row + card grid. */
-function renderAdminBatches() {
+function renderAdminBatches(batchesToRender = null) {
   const statsEl = document.getElementById('batch-stats-row');
   if (statsEl) {
     const active   = BATCHES.filter(b => b.status === 'active').length;
@@ -4975,7 +6060,7 @@ function renderAdminBatches() {
     return;
   }
 
-  grid.innerHTML = BATCHES.map(b => {
+  const batches = batchesToRender || BATCHES; grid.innerHTML = batches.map(b => {
     const test = ENTRY_TESTS.find(t => t.id === b.entryTestId) || ENTRY_TESTS.find(t => t.name === b.entryTest);
     const testColor = (test && test.color) || '#1B5FAD';
     const subjects = (test && test.subjects) || [];
@@ -5208,11 +6293,26 @@ function countCourseTopics(c) {
   return (c.weeks || []).reduce((n, w) => n + (w.topics || []).length, 0);
 }
 
-function renderAdminCourses() {
+function renderAdminCourses(coursesToRender = null) {
   const grid = document.getElementById('admin-courses-grid');
   if (!grid) return;
+  // Populate filter dropdowns once if present
+  const subjSel = document.getElementById('admin-course-filter-subject');
+  if (subjSel && subjSel.options.length <= 1) {
+    const subjects = [...new Set(Object.values(COURSES).map(c => c.subject).filter(Boolean))].sort();
+    subjects.forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = s; subjSel.appendChild(o); });
+  }
+  const teachSel = document.getElementById('admin-course-filter-teacher');
+  if (teachSel && teachSel.options.length <= 1) {
+    (TEACHERS_DB || []).forEach(t => { const o = document.createElement('option'); o.value = t.id; o.textContent = t.name; teachSel.appendChild(o); });
+  }
+  const batchSel = document.getElementById('admin-course-filter-batch');
+  if (batchSel && batchSel.options.length <= 1) {
+    BATCHES.forEach(b => { const o = document.createElement('option'); o.value = b.id; o.textContent = b.name; batchSel.appendChild(o); });
+  }
 
-  const courses = Object.values(COURSES).sort((a, b) => a.id - b.id);
+
+  const courses = coursesToRender || Object.values(COURSES).sort((a, b) => a.id - b.id);
 
   const statsEl = document.getElementById('course-stats-row');
   if (statsEl) {
@@ -5658,7 +6758,7 @@ function getAttemptedTopics(student, courseId) {
 async function generateStudyNotes(course, topics) {
   const data = await apiFetch('/ai/study-notes', {
     method: 'POST',
-    body: JSON.stringify({ courseId: course.id, topicIds: topics.map(t => t.topicId) }),
+    body: JSON.stringify({ courseId: course.id, topicIds: (topics || []).map(t => t.id || t.topicId).filter(Boolean) }),
   });
   return data.notes;
 }
@@ -5667,7 +6767,7 @@ async function generateStudyNotes(course, topics) {
 async function generateQuizQuestions(course, topics) {
   const data = await apiFetch('/ai/generate-quiz', {
     method: 'POST',
-    body: JSON.stringify({ courseId: course.id, topicIds: topics.map(t => t.topicId) }),
+    body: JSON.stringify({ courseId: course.id, topicIds: (topics || []).map(t => t.id || t.topicId).filter(Boolean) }),
   });
   return data.questions;
 }
@@ -5703,8 +6803,12 @@ async function generateQuizQuestions(course, topics) {
 //   return questions;
 // }
 
-/** Opens the main "AI Study Assistant" modal for a course: topic-score pills, weak-topic summary, and entry points into notes / quiz retry. */
+let _activeStudyCourseId = null;
+let _selectedStudyTopicIds = new Set();
+
+/** Opens the main "AI Study Assistant" modal for a course: interactive topic pills, notes generation in blank space, and PDF download. */
 function openAIStudyPanel(courseId) {
+  _activeStudyCourseId = courseId;
   const course   = COURSES[courseId];
   const student  = getActiveStudent();
   const attempts = getAttempts(student.id, courseId);
@@ -5713,6 +6817,16 @@ function openAIStudyPanel(courseId) {
   const weakTopics      = getWeakTopics(student, courseId);
   const attemptedTopics = getAttemptedTopics(student, courseId);
   const allCourseTopics = allTopics(courseId);
+
+  // By default, select all weak topics (or attempted topics if none are weak, or first topic)
+  _selectedStudyTopicIds.clear();
+  if (weakTopics.length > 0) {
+    weakTopics.forEach(t => _selectedStudyTopicIds.add(t.id));
+  } else if (attemptedTopics.length > 0) {
+    attemptedTopics.forEach(t => _selectedStudyTopicIds.add(t.topicId));
+  } else if (allCourseTopics[0]) {
+    _selectedStudyTopicIds.add(allCourseTopics[0].id);
+  }
 
   let modal = document.getElementById('ai-study-modal');
   if (!modal) {
@@ -5724,25 +6838,42 @@ function openAIStudyPanel(courseId) {
     document.body.appendChild(modal);
   }
 
+  renderAIStudyModalContent(modal, courseId);
+  modal.style.display = 'flex';
+}
+
+function renderAIStudyModalContent(modal, courseId) {
+  const course   = COURSES[courseId];
+  const student  = getActiveStudent();
+  const attempts = getAttempts(student.id, courseId);
+  const remaining = MAX_ATTEMPTS - attempts;
+
+  const weakTopics      = getWeakTopics(student, courseId);
+  const attemptedTopics = getAttemptedTopics(student, courseId);
+  const allCourseTopics = allTopics(courseId);
+
   const topicPillsHtml = allCourseTopics.map(t => {
     const attempted = attemptedTopics.find(a => a.topicId === t.id);
-    if (!attempted) {
-      return `<span style="font-size:0.72rem;padding:3px 9px;border-radius:20px;
-        background:var(--border);color:var(--text-light)">${esc(t.title)}</span>`;
-    }
-    const isWeak = attempted.pct < 70;
-    return `<span style="font-size:0.72rem;padding:3px 9px;border-radius:20px;
-      background:${isWeak ? '#fecaca' : '#bbf7d0'};
-      color:${isWeak ? '#991b1b' : '#166534'}">
-      ${esc(t.title)} · ${attempted.pct}%
+    const isSelected = _selectedStudyTopicIds.has(t.id);
+    const isWeak = attempted && attempted.pct < 70;
+    const isPassed = attempted && attempted.pct >= 70;
+
+    const baseBg = !attempted ? 'var(--border)' : isWeak ? '#fecaca' : '#bbf7d0';
+    const baseColor = !attempted ? 'var(--text-light)' : isWeak ? '#991b1b' : '#166534';
+    const outline = isSelected ? 'box-shadow: 0 0 0 2px #2563EB; font-weight:700;' : 'opacity:0.85;';
+
+    return `<span class="study-topic-pill" data-id="${escAttr(t.id)}" onclick="toggleStudyTopicSelection('${escAttr(t.id)}', ${courseId})"
+      style="font-size:0.74rem;padding:4px 10px;border-radius:20px;cursor:pointer;transition:all 0.15s ease;user-select:none;display:inline-flex;align-items:center;gap:4px;background:${baseBg};color:${baseColor};${outline}"
+      title="Click to toggle selection for AI notes &amp; quiz">
+      ${isSelected ? '&#10003; ' : ''}${esc(t.title)}${attempted ? ' · ' + attempted.pct + '%' : ''}
     </span>`;
   }).join('');
 
-  const hasWeak = weakTopics.length > 0;
+  const selectedTopics = allCourseTopics.filter(t => _selectedStudyTopicIds.has(t.id));
 
   modal.innerHTML = `
     <div style="background:var(--white);border-radius:var(--radius-xl);
-                width:100%;max-width:600px;max-height:90vh;overflow-y:auto;
+                width:100%;max-width:620px;max-height:90vh;overflow-y:auto;
                 box-shadow:var(--shadow-lg);border:1px solid var(--border)">
 
       <div style="padding:1.25rem 1.5rem;border-bottom:1px solid var(--border);
@@ -5753,7 +6884,7 @@ function openAIStudyPanel(courseId) {
                       color:var(--text-light);font-family:var(--font-mono);margin-bottom:2px">
             AI Study Assistant
           </div>
-          <div style="font-size:1rem;font-weight:600;color:var(--text-dark)">${esc(course.title)}</div>
+          <div style="font-size:1.05rem;font-weight:600;color:var(--text-dark)">${esc(course.title)}</div>
           <div style="font-size:0.75rem;color:var(--text-light);margin-top:2px">
             ${remaining > 0
               ? `${remaining} re-attempt${remaining !== 1 ? 's' : ''} remaining`
@@ -5768,24 +6899,32 @@ function openAIStudyPanel(courseId) {
       <div style="padding:1.5rem">
 
         <div style="margin-bottom:1.25rem">
-          <div style="font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;
-                      color:var(--text-light);font-weight:600;margin-bottom:0.5rem">
-            Topic scores
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
+            <div style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.07em;
+                        color:var(--text-light);font-weight:600">
+              Topic scores (Click to choose topics)
+            </div>
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-ghost btn-sm" onclick="selectAllStudyTopics(${courseId})" style="font-size:0.68rem;padding:0.1rem 0.4rem">Select All</button>
+              <button class="btn btn-ghost btn-sm" onclick="clearAllStudyTopics(${courseId})" style="font-size:0.68rem;padding:0.1rem 0.4rem">Clear</button>
+            </div>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px">${topicPillsHtml}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${topicPillsHtml}</div>
           <div style="font-size:0.68rem;color:var(--text-light);margin-top:6px">
-            Green = passed (≥70%) · Red = needs work · Grey = not attempted
+            Green = passed (≥70%) · Red = needs work · Grey = not attempted · Click to select
           </div>
         </div>
 
-        ${hasWeak ? `
-        <div style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:var(--radius);
+        <div id="ai-study-summary-box" style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:var(--radius);
                     padding:0.85rem 1rem;margin-bottom:1.25rem">
           <div style="font-size:0.78rem;font-weight:600;color:#92400E;margin-bottom:4px">
-            ${weakTopics.length} topic${weakTopics.length !== 1 ? 's' : ''} need${weakTopics.length === 1 ? 's' : ''} review
+            ${selectedTopics.length} topic${selectedTopics.length !== 1 ? 's' : ''} selected for AI revision notes
           </div>
           <div style="font-size:0.75rem;color:#78350F;line-height:1.5">
-            ${weakTopics.map(t => `${esc(t.title)} (${t.pct}%)`).join(' · ')}
+            ${selectedTopics.length ? selectedTopics.map(t => {
+              const att = attemptedTopics.find(a => a.topicId === t.id);
+              return `${esc(t.title)}${att ? ' (' + att.pct + '%)' : ''}`;
+            }).join(' · ') : '<em>No topics selected. Click on topics above to select.</em>'}
           </div>
         </div>
 
@@ -5796,41 +6935,77 @@ function openAIStudyPanel(courseId) {
             <span style="font-size:0.82rem;font-weight:600;color:var(--text-dark)">
               AI Revision Notes
             </span>
-            <button id="ai-notes-btn"
-              class="btn btn-primary btn-sm"
-              onclick="loadStudyNotes(${courseId})">
-              Generate Notes
-            </button>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button id="ai-notes-download-btn"
+                class="btn btn-outline btn-sm"
+                style="display:none"
+                onclick="downloadAIStudyNotesPDF(${courseId})">
+                Download PDF
+              </button>
+              <button id="ai-notes-btn"
+                class="btn btn-primary btn-sm"
+                onclick="loadStudyNotes(${courseId})">
+                Generate Notes
+              </button>
+            </div>
           </div>
           <div id="ai-notes-body"
             style="padding:1rem;font-size:0.82rem;color:var(--text-mid);
                    line-height:1.75;min-height:80px">
             <span style="color:var(--text-light)">
-              Click "Generate Notes" to get AI-written revision bullets for your weak topics.
+              Click "Generate Notes" to get AI-written revision bullets for your selected topics.
             </span>
           </div>
-        </div>` : `
-        <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:var(--radius);
-                    padding:0.85rem 1rem;margin-bottom:1.25rem">
-          <div style="font-size:0.82rem;font-weight:600;color:#166534">
-            ${attemptedTopics.length === 0
-              ? 'No quizzes attempted yet in this course.'
-              : 'You\'ve passed all attempted topics! Great work.'}
-          </div>
-          <div style="font-size:0.75rem;color:#15803D;margin-top:3px">
-            ${attemptedTopics.length === 0
-              ? 'Complete some quizzes first, then return here to review any weak areas.'
-              : 'You can still re-attempt quizzes to reinforce your understanding.'}
-          </div>
-        </div>`}
+        </div>
 
         ${remaining > 0 ? `
-        <div style="display:flex;gap:0.65rem">
-          <button class="btn btn-primary" style="flex:1"
-            onclick="startRetryQuiz(${courseId})">
-            ${hasWeak ? 'Generate AI Quiz on Weak Topics' : 'Start Re-attempt Quiz'}
-            <span style="font-size:0.72rem;opacity:0.8;margin-left:6px">(${attempts + 1}/${MAX_ATTEMPTS})</span>
-          </button>
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);
+                    padding:1rem;margin-bottom:1.25rem">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem">
+            <span style="font-size:0.75rem;font-weight:700;color:var(--text-dark);text-transform:uppercase;letter-spacing:0.06em">
+              Re-attempt Topic Quiz (Single Topic &bull; Score &lt; 60%)
+            </span>
+            <span class="badge badge-blue" style="font-size:0.65rem">Attempt 2 of 2</span>
+          </div>
+          <p style="font-size:0.75rem;color:var(--text-mid);margin-bottom:0.65rem;line-height:1.4">
+            Quizzes evaluate one topic at a time. A re-attempt is only permitted if the student scored below 60% and the topic contains a quiz:
+          </p>
+          ${(() => {
+            const eligibleReattemptTopics = allCourseTopics.filter(t => {
+              const hasQuiz = (t.contents || []).some(c => c.type === 'quiz');
+              if (!hasQuiz) return false;
+              const att = attemptedTopics.find(a => a.topicId === t.id);
+              if (!att) return false;
+              const qScore = (student.quizScores || []).find(q => q.topicId === t.id || q.id === t.id);
+              const attemptsUsed = qScore ? (qScore.attemptNum || 1) : 0;
+              if (attemptsUsed >= 2) return false;
+              return att.pct < 60;
+            });
+
+            if (!eligibleReattemptTopics.length) {
+              return `<div style="font-size:0.78rem;color:var(--text-mid);padding:0.4rem 0">
+                <span class="badge badge-green" style="font-size:0.72rem;padding:0.25rem 0.55rem;margin-right:6px">No Re-attempts Needed</span>
+                All attempted topics have scored &ge; 60% (Passed), or have completed all 2 attempts.
+              </div>`;
+            }
+
+            return `
+            <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+              <select id="single-quiz-topic-select" class="form-control" style="flex:1;min-width:220px;font-size:0.8rem;height:36px">
+                ${eligibleReattemptTopics.map(t => {
+                  const att = attemptedTopics.find(a => a.topicId === t.id);
+                  return `<option value="${escAttr(t.id)}">${esc(t.title)} — Score: ${att.pct}% (&lt; 60%)</option>`;
+                }).join('')}
+              </select>
+              <button class="btn btn-primary btn-sm"
+                onclick="launchSingleTopicReattempt(${courseId})"
+                style="height:36px;white-space:nowrap;display:flex;align-items:center;gap:4px">
+                Re-attempt Quiz on Course Page &rarr;
+              </button>
+            </div>`;
+          })()}
+        </div>
+        <div style="display:flex;justify-content:flex-end">
           <button class="btn btn-ghost btn-sm"
             onclick="document.getElementById('ai-study-modal').style.display='none'">
             Close
@@ -5838,28 +7013,63 @@ function openAIStudyPanel(courseId) {
         </div>` : `
         <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:var(--radius);
                     padding:0.85rem 1rem;font-size:0.82rem;color:#991B1B;text-align:center">
-          All ${MAX_ATTEMPTS} attempts used. Please speak to your teacher for further guidance.
+          All ${MAX_ATTEMPTS} attempts used for this subject. Please consult your instructor for further assistance.
         </div>`}
       </div>
     </div>`;
-
-  modal.style.display = 'flex';
 }
 
-/** Fetches and renders AI revision notes into the study panel's notes card, with a loading state and error handling. */
-async function loadStudyNotes(courseId) {
-  const course  = COURSES[courseId];
+function launchSingleTopicReattempt(courseId) {
+  const select = document.getElementById('single-quiz-topic-select');
+  const topicId = select ? select.value : '';
+  if (!topicId) {
+    showToast('Please select an eligible topic (< 60%) to re-attempt.');
+    return;
+  }
   const student = getActiveStudent();
-  const weak    = getWeakTopics(student, courseId);
-  const btn     = document.getElementById('ai-notes-btn');
-  const body    = document.getElementById('ai-notes-body');
+  const qScore = (student.quizScores || []).find(q => q.topicId === topicId || q.id === topicId);
+  const pct = qScore && qScore.total ? Math.round(qScore.score / qScore.total * 100) : null;
+  if (pct !== null && pct >= 60) {
+    showToast(`Topic score is ${pct}% (>= 60%). Re-attempt is only permitted for scores below 60%.`);
+    return;
+  }
+  const modal = document.getElementById('ai-study-modal');
+  if (modal) modal.style.display = 'none';
+  location.href = `course-detail.html?id=${courseId}&topic=${encodeURIComponent(topicId)}&reattempt=true`;
+}
+
+function toggleStudyTopicSelection(topicId, courseId) {
+  if (_selectedStudyTopicIds.has(topicId)) {
+    _selectedStudyTopicIds.delete(topicId);
+  } else {
+    _selectedStudyTopicIds.add(topicId);
+  }
+  const modal = document.getElementById('ai-study-modal');
+  if (modal) renderAIStudyModalContent(modal, courseId);
+}
+
+function selectAllStudyTopics(courseId) {
+  allTopics(courseId).forEach(t => _selectedStudyTopicIds.add(t.id));
+  const modal = document.getElementById('ai-study-modal');
+  if (modal) renderAIStudyModalContent(modal, courseId);
+}
+
+function clearAllStudyTopics(courseId) {
+  _selectedStudyTopicIds.clear();
+  const modal = document.getElementById('ai-study-modal');
+  if (modal) renderAIStudyModalContent(modal, courseId);
+}
+
+/** Fetches and renders AI revision notes into the study panel's blank space, then reveals Download PDF button. */
+async function loadStudyNotes(courseId) {
+  const btn         = document.getElementById('ai-notes-btn');
+  const downloadBtn = document.getElementById('ai-notes-download-btn');
+  const body        = document.getElementById('ai-notes-body');
   if (!btn || !body) return;
 
-  // No weak topics? Fall back to overview notes on everything attempted so far.
-  const topicsToRevise = weak.length > 0 ? weak : getAttemptedTopics(student, courseId);
-
-  if (!topicsToRevise.length) {
-    body.innerHTML = '<span style="color:var(--text-light)">No topics to generate notes for yet.</span>';
+  const topicIds = [..._selectedStudyTopicIds];
+  if (!topicIds.length) {
+    showToast('Please select at least one topic above to generate notes.');
     return;
   }
 
@@ -5869,43 +7079,87 @@ async function loadStudyNotes(courseId) {
     <div style="display:flex;align-items:center;gap:10px;color:var(--text-light);font-size:0.82rem">
       <div style="width:14px;height:14px;border:2px solid var(--blue);border-top-color:transparent;
                   border-radius:50%;animation:spin 0.7s linear infinite;flex-shrink:0"></div>
-      Generating revision notes for ${topicsToRevise.length} topic${topicsToRevise.length !== 1 ? 's' : ''}…
+      Generating revision notes for ${topicIds.length} topic${topicIds.length !== 1 ? 's' : ''}…
     </div>
     <style>@keyframes spin{to{transform:rotate(360deg)}}</style>`;
 
   try {
-    const notes = await generateStudyNotes(course, topicsToRevise);
-    // Turn the "## Heading" / "• bullet" markdown-ish output into styled HTML.
-    const html = notes
-      .split('\n')
-      .map(line => {
-        if (line.startsWith('## ')) {
-          return `<div style="font-weight:600;color:var(--text-dark);margin-top:0.85rem;
-                              margin-bottom:0.3rem;font-size:0.85rem">${esc(line.slice(3))}</div>`;
-        }
-        if (line.startsWith('• ') || line.startsWith('- ')) {
-          return `<div style="display:flex;gap:7px;margin-bottom:4px">
-                    <span style="color:var(--blue);flex-shrink:0;margin-top:1px">•</span>
-                    <span style="font-size:0.8rem;line-height:1.55">${esc(line.slice(2))}</span>
-                  </div>`;
-        }
-        if (line.trim()) {
-          return `<div style="font-size:0.8rem;line-height:1.55;margin-bottom:3px">${esc(line)}</div>`;
-        }
-        return '';
-      })
-      .join('');
+    const data = await apiFetch(`/courses/${courseId}/study-notes`, {
+      method: 'POST',
+      body: JSON.stringify({ topicIds })
+    });
+    const notesList = data.notesList || [];
+    if (!notesList.length) {
+      body.innerHTML = '<span style="color:var(--text-light)">No notes returned.</span>';
+      btn.textContent = 'Generate Notes';
+      btn.disabled = false;
+      return;
+    }
 
-    body.innerHTML = html || '<span style="color:var(--text-light)">Notes generated - no content returned.</span>';
-    btn.textContent = 'Regenerate';
+    body.innerHTML = notesList.map((n, idx) => `
+      <div style="margin-bottom:${idx < notesList.length - 1 ? '1.25rem' : '0'};padding-bottom:${idx < notesList.length - 1 ? '1rem' : '0'};border-bottom:${idx < notesList.length - 1 ? '1px dashed var(--border)' : 'none'}">
+        <div style="font-weight:600;color:var(--text-dark);font-size:0.88rem;margin-bottom:0.35rem">
+          ${n.topicNum ? n.topicNum + ' - ' : ''}${esc(n.topic)}
+        </div>
+        <p style="font-size:0.8rem;line-height:1.55;color:var(--text-mid);margin-bottom:0.6rem">${esc(n.overview)}</p>
+        <div style="font-weight:600;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.25rem">
+          High-Yield Key Points
+        </div>
+        ${(n.keyPoints || []).map(p => `
+          <div style="display:flex;gap:7px;margin-bottom:3px;font-size:0.78rem">
+            <span style="color:var(--blue);flex-shrink:0">•</span>
+            <span style="line-height:1.5">${esc(p)}</span>
+          </div>`).join('')}
+        <div style="font-weight:600;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin:0.5rem 0 0.25rem 0">
+          Tactical Guidance
+        </div>
+        ${(n.tacticalTips || []).map(t => `
+          <div style="display:flex;gap:7px;margin-bottom:3px;font-size:0.78rem">
+            <span style="color:var(--success);flex-shrink:0">•</span>
+            <span style="line-height:1.5">${esc(t)}</span>
+          </div>`).join('')}
+      </div>`).join('');
+
+    btn.textContent = 'Regenerate Notes';
     btn.disabled = false;
+    if (downloadBtn) downloadBtn.style.display = 'inline-block';
   } catch (err) {
     body.innerHTML = `<span style="color:var(--danger);font-size:0.8rem">
-      Failed to generate notes: ${err.message}.<br>
+      Failed to generate notes: ${esc(err.message)}.<br>
       Check your network connection and try again.
     </span>`;
     btn.textContent = 'Retry';
     btn.disabled = false;
+  }
+}
+
+async function downloadAIStudyNotesPDF(courseId) {
+  const topicIds = [..._selectedStudyTopicIds];
+  if (!topicIds.length) { showToast('Select at least one topic to download.'); return; }
+  const btn = document.getElementById('ai-notes-download-btn');
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = 'Generating PDF…'; }
+    const res = await fetch(`${API_BASE}/courses/${courseId}/study-notes/pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+      body: JSON.stringify({ topicIds })
+    });
+    if (!res.ok) throw new Error('Failed to generate PDF');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const course = COURSES[courseId];
+    a.download = `${(course ? course.title : 'Study').replace(/[^a-z0-9_-]/gi, '_')}_Notes.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast('Study notes PDF downloaded.');
+  } catch (err) {
+    showToast(err.message || 'Download failed.');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Download PDF'; }
   }
 }
 
@@ -5944,8 +7198,12 @@ async function startRetryQuiz(courseId) {
       return;
     }
 
-    const questions = await generateQuizQuestions(course, topicsForQuiz);
+    const selectedIds = [..._selectedStudyTopicIds];
+    const chosenTopics = allTopics(courseId).filter(t => selectedIds.includes(t.id));
+    const finalTopics = chosenTopics.length > 0 ? chosenTopics : topicsForQuiz;
+    const questions = await generateQuizQuestions(course, finalTopics);
     const attemptNum = attempts + 1;
+    _activeRetryTopics = finalTopics;
 
     if (modal) modal.style.display = 'none';
     openRetryQuizModal(courseId, attemptNum, questions);
@@ -5985,24 +7243,16 @@ function openRetryQuizModal(courseId, attemptNum, questions) {
     <div class="quiz-q" style="margin-bottom:1.2rem" id="rq-${qi}">
       <p style="font-size:0.85rem;font-weight:500;margin-bottom:0.5rem;
                 color:var(--text-dark);line-height:1.5">
-        ${qi + 1}. ${esc(q.q)}
+        ${qi + 1}. ${fmtMath(q.q)}
         ${q.topicTitle ? `<span style="display:block;font-size:0.68rem;color:var(--text-light);
           font-weight:400;margin-top:2px">${esc(q.topicTitle)}</span>` : ''}
       </p>
       ${q.options.map((opt, oi) => `
         <div class="quiz-opt"
           data-qi="${qi}" data-oi="${oi}" data-ans="${Number(q.ans)}"
-          onclick="pickOpt(this)"
-          style="font-size:0.82rem;padding:0.5rem 0.75rem;margin-bottom:5px;
-                 border-radius:var(--radius);border:1px solid var(--border);
-                 cursor:pointer;display:flex;align-items:flex-start;gap:9px;
-                 transition:background 0.1s,border-color 0.1s">
-          <span style="font-family:var(--font-mono);font-size:0.68rem;
-                       color:var(--text-light);flex-shrink:0;margin-top:2px;
-                       min-width:14px">
-            ${String.fromCharCode(65 + oi)}
-          </span>
-          <span>${esc(opt)}</span>
+          onclick="pickOpt(this)">
+          <span class="quiz-opt-label">${String.fromCharCode(65 + oi)}</span>
+          <span style="flex:1;line-height:1.45">${fmtMath(opt)}</span>
         </div>`).join('')}
     </div>`).join('');
 
@@ -6088,9 +7338,12 @@ async function submitRetryQuiz(courseId, attemptNum, total) {
 
   // Record this as a distinct AI-retry quiz entry (not tied to a specific topicId).
     try {
+      const topicObj = (typeof _activeRetryTopics !== 'undefined' && _activeRetryTopics && _activeRetryTopics[0]) ? _activeRetryTopics[0] : null;
+      const topicTitle = topicObj ? topicObj.title : (COURSES[courseId]?.title + ' Review');
+      const topicId = topicObj ? topicObj.id : null;
       const entry = await apiFetch(`/students/${student.id}/quiz-scores/ai-retry`, {
         method: 'POST',
-        body: JSON.stringify({ courseId, score: correct, total }),
+        body: JSON.stringify({ courseId, topicId, topicTitle, score: correct, total, attemptNum }),
       });
       student.quizScores.push(entry);
     } catch (err) {
@@ -6908,14 +8161,14 @@ function renderQuizRunnerScreen() {
   const questionsHtml = qList.map((q, qi) => `
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:1rem">
       <div style="font-weight:600;font-size:0.88rem;color:var(--text-dark);margin-bottom:0.75rem">
-        <span style="color:var(--blue)">Q${qi + 1}.</span> ${esc(q.q)}
+        <span style="color:var(--blue)">Q${qi + 1}.</span> ${fmtMath(q.q)}
       </div>
       ${(q.options || []).map((opt, oi) => `
         <label style="display:flex;align-items:center;gap:0.65rem;padding:0.45rem 0.65rem;border-radius:var(--radius-sm);margin-bottom:0.35rem;cursor:pointer;border:1px solid var(--border);background:var(--white);transition:background 0.1s"
                class="quiz-runner-opt" id="opt-label-${qi}-${oi}">
           <input type="radio" name="runner-q-${qi}" value="${oi}" onchange="selectRunnerAnswer(${qi}, ${oi})">
           <span style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:var(--blue);width:16px">${String.fromCharCode(65 + oi)}</span>
-          <span style="font-size:0.82rem;color:var(--text-dark)">${esc(opt)}</span>
+          <span style="font-size:0.82rem;color:var(--text-dark)">${fmtMath(opt)}</span>
         </label>`).join('')}
     </div>`).join('');
 
@@ -6958,9 +8211,17 @@ async function submitQuizRunner(isAuto = false) {
   if (btn) { btn.disabled = true; btn.textContent = 'Grading...'; }
 
   try {
+    const payload = {
+      answers: _runnerAnswers,
+      isAIRetry: !!_activeRunnerQuiz.isAIRetry,
+    };
+    if (_activeRunnerQuiz.isAIRetry && Array.isArray(_activeRunnerQuiz.questions)) {
+      payload.questions = _activeRunnerQuiz.questions;
+    }
+
     const res = await apiFetchDetailed('/quizzes/' + _activeRunnerQuiz._id + '/attempt', {
       method: 'POST',
-      body: JSON.stringify({ answers: _runnerAnswers }),
+      body: JSON.stringify(payload),
     });
 
     renderQuizRunnerResult(res);
@@ -6991,31 +8252,38 @@ function renderQuizRunnerResult(res) {
     return `
       <div style="background:${isCorrect ? '#f0fdf4' : '#fef2f2'};border:1px solid ${isCorrect ? '#bbf7d0' : '#fecaca'};border-radius:var(--radius);padding:1rem;margin-bottom:0.85rem">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem">
-          <div style="font-weight:600;font-size:0.85rem;color:var(--text-dark)">Q${qi + 1}. ${esc(q.q)}</div>
+          <div style="font-weight:600;font-size:0.85rem;color:var(--text-dark)">Q${qi + 1}. ${fmtMath(q.q)}</div>
           <span class="badge ${isCorrect ? 'badge-green' : 'badge-red'}">${isCorrect ? 'Correct (+1)' : 'Incorrect (0)'}</span>
         </div>
         <div style="font-size:0.78rem;margin-bottom:0.35rem">
-          Your Answer: <strong>${studentAns !== null ? String.fromCharCode(65 + studentAns) + ' - ' + esc(q.options[studentAns]) : 'Not answered'}</strong>
+          Your Answer: <strong>${studentAns !== null ? String.fromCharCode(65 + studentAns) + ' - ' + fmtMath(q.options[studentAns]) : 'Not answered'}</strong>
         </div>
         ${!isCorrect ? `
           <div style="font-size:0.78rem;color:#15803d;margin-bottom:0.35rem">
-            Correct Answer: <strong>${String.fromCharCode(65 + correctAns)} - ${esc(q.options[correctAns])}</strong>
+            Correct Answer: <strong>${String.fromCharCode(65 + correctAns)} - ${fmtMath(q.options[correctAns])}</strong>
           </div>` : ''}
-        ${explanation ? `<div style="font-size:0.74rem;color:var(--text-mid);margin-top:0.35rem;border-top:1px dashed rgba(0,0,0,0.1);padding-top:0.35rem"><em>Explanation:</em> ${esc(explanation)}</div>` : ''}
+        ${explanation ? `<div style="font-size:0.74rem;color:var(--text-mid);margin-top:0.35rem;border-top:1px dashed rgba(0,0,0,0.1);padding-top:0.35rem"><em>Explanation:</em> ${fmtMath(explanation)}</div>` : ''}
       </div>`;
   }).join('');
 
   modal.innerHTML = `
     <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:760px;max-height:90vh;display:flex;flex-direction:column;border:1px solid var(--border);box-shadow:var(--shadow-lg);overflow:hidden">
       <div style="padding:1.4rem;border-bottom:1px solid var(--border);text-align:center;background:${passed ? '#f0fdf4' : '#fff7ed'}">
+        <div style="margin-bottom:4px">
+          <span class="badge ${res.attemptNum > 1 ? 'badge-blue' : 'badge-ghost'}">
+            Attempt ${res.attemptNum || 1} of 2 ${res.attemptNum > 1 ? '(AI Generated)' : '(Teacher Quiz)'}
+          </span>
+        </div>
         <h3 style="font-size:1.15rem;color:${passed ? '#166534' : '#9a3412'};margin-bottom:0.25rem">
           ${passed ? 'Assessment Completed' : 'Assessment Completed'}
         </h3>
         <div style="font-size:1.5rem;font-weight:700;font-family:var(--font-mono);color:${passed ? '#15803d' : '#c2410c'}">
           ${res.score} / ${res.total} (${pct}%)
         </div>
-        <div style="font-size:0.8rem;color:var(--text-mid);margin-top:0.25rem">
-          ${passed ? 'Well done! Your score has been recorded to your performance history.' : 'Review your incorrect questions below and revise topic notes.'}
+        <div style="font-size:0.8rem;color:var(--text-mid);margin-top:0.35rem">
+          ${(res.attemptsRemaining || 0) > 0
+            ? 'You have 1 AI re-attempt remaining if you wish to improve your score.'
+            : 'All 2 attempts completed. Your latest score has been recorded.'}
         </div>
       </div>
       <div style="padding:1.25rem 1.5rem;overflow-y:auto;flex:1">
@@ -7307,8 +8575,31 @@ async function loadStudentCourseQuizzes(cid) {
     const scores = student ? (student.quizScores || []) : [];
 
     listEl.innerHTML = published.map(q => {
-      const priorScore = scores.find(s => s.quizId === q._id || s.title === q.title);
+      const priorScore = scores.find(s => s.quizId === q._id || s.title === q.title || s.topicId === 'quiz-' + q._id || s.id === 'quiz-' + q._id);
       const isPastDue = q.dueDate && new Date(q.dueDate) < new Date();
+      const attemptsUsed = priorScore ? (priorScore.attemptNum || 1) : 0;
+      const pct = priorScore && priorScore.total ? Math.round(priorScore.score / priorScore.total * 100) : 0;
+
+      let actionsHtml = '';
+      if (attemptsUsed >= 2) {
+        actionsHtml = `
+          <div style="display:flex;align-items:center;gap:0.4rem">
+            <span class="badge badge-ghost" style="padding:0.25rem 0.6rem">Completed (2/2)</span>
+            <button class="btn btn-outline btn-sm" onclick="startQuizRunner('${q._id}')">Review Quiz</button>
+          </div>`;
+      } else if (attemptsUsed === 1) {
+        actionsHtml = `
+          <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">
+            <button class="btn btn-navy btn-sm" onclick="openQuizStudyModal('${q._id}')">Study Topic Notes</button>
+            <button class="btn btn-primary btn-sm" onclick="startAIReattemptRunner('${q._id}')">✨ Re-attempt (10 AI MCQs)</button>
+          </div>`;
+      } else {
+        actionsHtml = `
+          <button class="btn btn-primary btn-sm" onclick="startQuizRunner('${q._id}')">
+            Attempt Quiz (Attempt 1/2) &rarr;
+          </button>`;
+      }
+
       return `
         <div style="display:flex;align-items:center;justify-content:space-between;padding:0.85rem 1rem;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap;gap:0.75rem">
           <div>
@@ -7317,13 +8608,11 @@ async function loadStudentCourseQuizzes(cid) {
               <span>${q.questions ? q.questions.length : 0} Questions</span>
               <span>${q.timeLimit ? q.timeLimit + ' mins' : 'Untimed'}</span>
               ${q.dueDate ? `<span>Due: ${esc(fmtDate(q.dueDate))}</span>` : ''}
-              ${priorScore ? `<strong style="color:var(--success)">Score: ${priorScore.score}/${priorScore.total} (${Math.round(priorScore.score / priorScore.total * 100)}%)</strong>` : ''}
+              ${priorScore ? `<strong style="color:var(--success)">${attemptsUsed > 1 ? 'Latest Score' : 'Score'}: ${priorScore.score}/${priorScore.total} (${pct}%) &bull; Attempt ${attemptsUsed}/2</strong>` : ''}
             </div>
           </div>
           <div>
-            <button class="btn btn-navy btn-sm" onclick="startQuizRunner('${q._id}')">
-              ${priorScore ? 'Re-attempt Quiz' : 'Attempt Quiz'}
-            </button>
+            ${actionsHtml}
           </div>
         </div>`;
     }).join('');
@@ -7346,17 +8635,27 @@ function fullRollNoValue(val) {
   return 'MR-' + clean;
 }
 
+function onRollNoInputChange(val) {
+  const full = fullRollNoValue(val);
+  const prev = document.getElementById('asm-roll-preview');
+  if (prev) prev.textContent = full || 'MR-26MDCAT-001';
+  validateRollNoLive(val);
+}
+
 function validateRollNoLive(raw) {
   const clean = formatRollNoInput(raw);
   const full = clean ? 'MR-' + clean : '';
   const statusEl = document.getElementById('asm-roll-status');
   const inputEl = document.getElementById('asm-rollNo');
   const studentId = document.getElementById('asm-id')?.value;
+  const prev = document.getElementById('asm-roll-preview');
+
+  if (prev) prev.textContent = full || 'MR-26MDCAT-001';
 
   if (!clean) {
-    if (statusEl) { statusEl.textContent = 'Required'; statusEl.style.color = 'var(--danger)'; }
-    if (inputEl) inputEl.style.borderColor = 'var(--danger)';
-    return false;
+    if (statusEl) { statusEl.textContent = 'Auto-Assigned on Save if blank'; statusEl.style.color = 'var(--text-light)'; }
+    if (inputEl) inputEl.style.borderColor = 'var(--border)';
+    return true;
   }
 
   // Format check: MR- followed by 2 digits year + test letters + - + 3+ digits seq
@@ -7396,11 +8695,12 @@ async function autoGenerateRollNo() {
   const batchVal = (document.getElementById('asm-batch')?.value || '').trim();
   try {
     const data = await apiFetch('/students/next-roll?test=' + encodeURIComponent(testVal) + '&batch=' + encodeURIComponent(batchVal));
-    if (data && data.nextRollNo) {
+    const roll = data ? (data.nextRollNo || data.rollNo) : null;
+    if (roll) {
       const el = document.getElementById('asm-rollNo');
       if (el) {
-        el.value = formatRollNoInput(data.nextRollNo);
-        validateRollNoLive(el.value);
+        el.value = formatRollNoInput(roll);
+        onRollNoInputChange(el.value);
       }
     }
   } catch (err) {
@@ -7521,12 +8821,36 @@ function onTeacherAttLatestDateChange(newVal) {
   renderTeacherAttendanceMatrixTable();
 }
 
+let _teacherAttSessionLimit = 'all';
+
+function setSessionViewLimit(limit) {
+  _teacherAttSessionLimit = limit;
+  document.querySelectorAll('.session-filter-btn').forEach(b => b.classList.remove('active'));
+  const activeBtn = document.getElementById('btn-filter-' + limit);
+  if (activeBtn) activeBtn.classList.add('active');
+  renderTeacherAttendanceMatrixTable();
+}
+
+function jumpToAttendanceLatest() {
+  const container = document.getElementById('teacher-attendance-matrix-container');
+  if (container) {
+    container.scrollTo({ left: container.scrollWidth, behavior: 'smooth' });
+  }
+}
+
+function jumpToAttendanceStart() {
+  const container = document.getElementById('teacher-attendance-matrix-container');
+  if (container) {
+    container.scrollTo({ left: 0, behavior: 'smooth' });
+  }
+}
+
 function renderTeacherAttendanceMatrixTable() {
   const container = document.getElementById('teacher-attendance-matrix-container');
   if (!container || !_teacherAttActiveSheet) return;
 
   const students = _teacherAttActiveSheet.students || [];
-  const dates = _teacherAttActiveSheet.dates || [];
+  let dates = _teacherAttActiveSheet.dates || [];
   const matrix = _teacherAttActiveSheet.matrix || {};
 
   if (!students.length) {
@@ -7534,31 +8858,43 @@ function renderTeacherAttendanceMatrixTable() {
     return;
   }
 
+  // Slice dates if limit is selected (e.g. last 15 or 30 lectures)
+  const totalLecturesCount = dates.length;
+  let isDateSliced = false;
+  if (_teacherAttSessionLimit === 15 && dates.length > 15) {
+    dates = dates.slice(-15);
+    isDateSliced = true;
+  } else if (_teacherAttSessionLimit === 30 && dates.length > 30) {
+    dates = dates.slice(-30);
+    isDateSliced = true;
+  }
+
   // Check if latest date is already recorded in past dates
-  const isLatestAlreadyRecorded = dates.includes(_teacherAttLatestDate);
+  const isLatestAlreadyRecorded = (_teacherAttActiveSheet.dates || []).includes(_teacherAttLatestDate);
 
   let html = `
-    <table class="att-sheet-table" style="width:100%;border-collapse:collapse;font-size:0.8rem">
+    <table class="att-sheet-table" style="width:100%;border-collapse:separate;border-spacing:0;font-size:0.8rem">
       <thead>
-        <tr style="background:var(--bg);border-bottom:1px solid var(--border)">
-          <th style="padding:0.65rem 0.8rem;text-align:center;width:45px;border-right:1px solid var(--border)">#</th>
-          <th style="padding:0.65rem 0.8rem;text-align:left;min-width:130px;border-right:1px solid var(--border)">Roll No</th>
-          <th style="padding:0.65rem 0.8rem;text-align:left;min-width:180px;border-right:1px solid var(--border)">Student Name</th>`;
+        <tr style="background:var(--bg)">
+          <th class="pin-col-1" style="padding:0.65rem 0.5rem;text-align:center;width:45px;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">#</th>
+          <th class="pin-col-2" style="padding:0.65rem 0.8rem;text-align:left;width:125px;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">Roll No</th>
+          <th class="pin-col-3" style="padding:0.65rem 0.8rem;text-align:left;width:175px;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">Student Name</th>`;
 
   // Render recorded lectures (L1, L2, ...)
   dates.forEach((d, di) => {
-    html += `<th style="padding:0.65rem 0.6rem;text-align:center;min-width:70px;border-right:1px solid var(--border)">
-      <div style="font-size:0.68rem;color:var(--text-light);font-family:var(--font-mono)">L${di + 1}</div>
-      <div style="font-size:0.75rem;font-weight:600">${esc(fmtDateShort(d))}</div>
+    const origIndex = isDateSliced ? (_teacherAttActiveSheet.dates || []).indexOf(d) : di;
+    html += `<th style="padding:0.65rem 0.6rem;text-align:center;min-width:70px;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">
+      <div style="font-size:0.68rem;color:var(--text-light);font-family:var(--font-mono)">L${origIndex + 1}</div>
+      <div style="font-size:0.75rem;font-weight:600">${esc(typeof fmtDateShort === 'function' ? fmtDateShort(d) : d)}</div>
     </th>`;
   });
 
   // Render Rightmost Column: Latest Class (with editable date header)
   if (!isLatestAlreadyRecorded) {
     html += `
-      <th style="padding:0.5rem 0.65rem;text-align:center;min-width:145px;border-right:2px solid var(--navy);background:#f8fafc">
+      <th style="padding:0.5rem 0.65rem;text-align:center;min-width:145px;border-bottom:1px solid var(--border);border-right:2px solid var(--navy);background:#f8fafc">
         <div style="display:flex;align-items:center;justify-content:center;gap:4px;margin-bottom:3px">
-          <span style="font-size:0.68rem;color:var(--navy);font-family:var(--font-mono);font-weight:700">L${dates.length + 1} (Latest Class)</span>
+          <span style="font-size:0.68rem;color:var(--navy);font-family:var(--font-mono);font-weight:700">L${totalLecturesCount + 1} (Latest Class)</span>
         </div>
         <input type="date" id="t-att-latest-date-input" value="${escAttr(_teacherAttLatestDate)}"
                onchange="onTeacherAttLatestDateChange(this.value)"
@@ -7572,29 +8908,34 @@ function renderTeacherAttendanceMatrixTable() {
   }
 
   html += `
-          <th style="padding:0.65rem 0.8rem;text-align:center;width:95px;border-right:1px solid var(--border)">Attended</th>
-          <th style="padding:0.65rem 0.8rem;text-align:center;width:85px;border-right:1px solid var(--border)">Percent</th>
-          <th style="padding:0.65rem 0.8rem;text-align:center;width:115px">Flex Standing</th>
+          <th style="padding:0.65rem 0.8rem;text-align:center;width:95px;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">Attended</th>
+          <th style="padding:0.65rem 0.8rem;text-align:center;width:85px;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">Percent</th>
+          <th style="padding:0.65rem 0.8rem;text-align:center;width:115px;border-bottom:1px solid var(--border)">Flex Standing</th>
         </tr>
       </thead>
       <tbody>`;
 
   const isLatestTouched = Object.values(_teacherAttLatestMarks).some(v => v && v !== 'untouched');
   const countLatestInTotal = !isLatestAlreadyRecorded && isLatestTouched;
-  const effectiveTotal = dates.length + (countLatestInTotal ? 1 : 0);
+  const effectiveTotal = (_teacherAttActiveSheet.dates || []).length + (countLatestInTotal ? 1 : 0);
 
   students.forEach((s, idx) => {
     let attended = 0;
     let late = 0;
 
-    // Past cells
-    const pastCells = dates.map(d => {
+    // Calculate over all recorded dates in this sheet
+    (_teacherAttActiveSheet.dates || []).forEach(d => {
       const st = (matrix[s.id] && matrix[s.id][d]) ? matrix[s.id][d].toLowerCase() : 'present';
       if (st === 'present' || st === 'late') {
         attended++;
         if (st === 'late') late++;
       }
-      return `<td style="padding:0.4rem;text-align:center;border-right:1px solid var(--border)">
+    });
+
+    // Render past cells for currently displayed dates
+    const pastCells = dates.map(d => {
+      const st = (matrix[s.id] && matrix[s.id][d]) ? matrix[s.id][d].toLowerCase() : 'present';
+      return `<td style="padding:0.4rem;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">
         <button type="button" class="att-cell-btn att-${st.charAt(0)}" data-sid="${escAttr(s.id)}" data-date="${escAttr(d)}" onclick="toggleTeacherPastAttCell(this)">
           ${st.charAt(0).toUpperCase()}
         </button>
@@ -7613,7 +8954,7 @@ function renderTeacherAttendanceMatrixTable() {
       const markClass = curMark === 'untouched' ? 'att-unmarked' : 'att-' + curMark.charAt(0);
 
       latestCellHtml = `
-        <td style="padding:0.4rem;text-align:center;border-right:2px solid var(--navy);background:#fcfdfe">
+        <td style="padding:0.4rem;text-align:center;border-bottom:1px solid var(--border);border-right:2px solid var(--navy);background:#fcfdfe">
           <button type="button" class="att-cell-btn ${markClass}" data-sid="${escAttr(s.id)}" onclick="toggleTeacherLatestAttCell(this)" title="Click to cycle: P &rarr; A &rarr; L &rarr; -">
             ${markLabel}
           </button>
@@ -7624,15 +8965,15 @@ function renderTeacherAttendanceMatrixTable() {
     const isEligible = pct >= 75;
 
     html += `
-      <tr style="border-bottom:1px solid var(--border)" data-sid="${escAttr(s.id)}">
-        <td style="padding:0.5rem;text-align:center;color:var(--text-light);border-right:1px solid var(--border)">${idx + 1}</td>
-        <td style="padding:0.5rem 0.8rem;font-family:var(--font-mono);font-weight:600;font-size:0.78rem;border-right:1px solid var(--border)">${esc(s.rollNo || '-')}</td>
-        <td style="padding:0.5rem 0.8rem;font-weight:500;border-right:1px solid var(--border)">${esc(s.name)}</td>
+      <tr data-sid="${escAttr(s.id)}">
+        <td class="pin-col-1" style="padding:0.5rem;text-align:center;color:var(--text-light);border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${idx + 1}</td>
+        <td class="pin-col-2" style="padding:0.5rem 0.8rem;font-family:var(--font-mono);font-weight:600;font-size:0.78rem;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${esc(s.rollNo || '-')}</td>
+        <td class="pin-col-3" style="padding:0.5rem 0.8rem;font-weight:500;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${esc(s.name)}</td>
         ${pastCells}
         ${latestCellHtml}
-        <td class="t-att-sum-cnt" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:600;border-right:1px solid var(--border)">${attended}/${effectiveTotal}</td>
-        <td class="t-att-sum-pct" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:700;color:${isEligible ? 'var(--success)' : 'var(--danger)'};border-right:1px solid var(--border)">${pct}%</td>
-        <td class="t-att-sum-status" style="padding:0.5rem;text-align:center">
+        <td class="t-att-sum-cnt" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:600;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${attended}/${effectiveTotal}</td>
+        <td class="t-att-sum-pct" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:700;color:${isEligible ? 'var(--success)' : 'var(--danger)'};border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${pct}%</td>
+        <td class="t-att-sum-status" style="padding:0.5rem;text-align:center;border-bottom:1px solid var(--border)">
           <span class="badge ${isEligible ? 'badge-green' : 'badge-danger'}" style="font-size:0.68rem">${isEligible ? 'Eligible' : 'Shortage'}</span>
         </td>
       </tr>`;
@@ -7885,23 +9226,36 @@ async function loadStudentCourseAttendanceLog(cid) {
       subEl.textContent = `Subject: ${course.subject || 'General'} | Teacher: ${course.teacher || 'Department Instructor'}`;
     }
 
-    const pct = _studentAttData.percentage || 0;
+    const pct = _studentAttData.percentage != null ? _studentAttData.percentage : 100;
     const total = _studentAttData.total || 0;
     const missed = _studentAttData.missed || 0;
 
-    if (barEl) {
-      barEl.style.width = pct + '%';
-      barEl.style.background = pct >= 85
-        ? 'linear-gradient(90deg, #10b981, #059669)'
-        : pct >= 75
-        ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-        : 'linear-gradient(90deg, #ef4444, #dc2626)';
-    }
-    if (pctEl) {
-      pctEl.textContent = pct.toFixed(2) + '%';
-    }
-    if (absEl) {
-      absEl.textContent = `Absent Hours: ${missed} / ${total}h`;
+    if (total === 0) {
+      if (barEl) {
+        barEl.style.width = '100%';
+        barEl.style.background = '#475569';
+      }
+      if (pctEl) {
+        pctEl.textContent = 'No Classes Held Yet';
+      }
+      if (absEl) {
+        absEl.textContent = 'Absent Hours: 0 / 0h';
+      }
+    } else {
+      if (barEl) {
+        barEl.style.width = pct + '%';
+        barEl.style.background = pct >= 85
+          ? 'repeating-linear-gradient(45deg, #10b981, #10b981 10px, #059669 10px, #059669 20px)'
+          : pct >= 75
+          ? 'repeating-linear-gradient(45deg, #f59e0b, #f59e0b 10px, #d97706 10px, #d97706 20px)'
+          : 'repeating-linear-gradient(45deg, #ef4444, #ef4444 10px, #dc2626 10px, #dc2626 20px)';
+      }
+      if (pctEl) {
+        pctEl.textContent = pct.toFixed(2) + '%';
+      }
+      if (absEl) {
+        absEl.textContent = `Absent Hours: ${missed} / ${total}h`;
+      }
     }
 
     renderStudentLectureTable();
@@ -7951,9 +9305,135 @@ function renderStudentLectureTable() {
     return `
       <tr style="border-bottom:1px solid var(--border)">
         <td style="padding:0.65rem 1rem;text-align:center;font-family:var(--font-mono);font-size:0.8rem;border-right:1px solid var(--border)">${l.lectureNum}</td>
-        <td style="padding:0.65rem 1rem;font-family:var(--font-mono);font-size:0.82rem;font-weight:500;border-right:1px solid var(--border)">${esc(fmtDateShort(l.date))}</td>
+        <td style="padding:0.65rem 1rem;font-family:var(--font-mono);font-size:0.82rem;font-weight:500;border-right:1px solid var(--border)">${esc(typeof fmtDateShort === 'function' ? fmtDateShort(l.date) : l.date)}</td>
         <td style="padding:0.65rem 1rem;text-align:center;font-family:var(--font-mono);font-size:0.8rem;border-right:1px solid var(--border)">1</td>
         <td style="padding:0.65rem 1rem;text-align:center;font-family:var(--font-mono);font-size:0.85rem;font-weight:700;color:${presenceColor}">${presenceChar}</td>
       </tr>`;
   }).join('');
+}
+
+
+// ══ FILTER LOGIC FOR COURSES & BATCHES PAGES ═════════════════════════════════
+
+// 1. Admin Courses Filter
+function filterAdminCourses() {
+  const q = (document.getElementById('admin-course-search')?.value || '').trim().toLowerCase();
+  const subj = document.getElementById('admin-course-filter-subject')?.value || '';
+  const teach = document.getElementById('admin-course-filter-teacher')?.value || '';
+  const batchId = document.getElementById('admin-course-filter-batch')?.value || '';
+  const status = document.getElementById('admin-course-filter-status')?.value || '';
+
+  const all = Object.values(COURSES).sort((a, b) => a.id - b.id);
+  const filtered = all.filter(c => {
+    if (q) {
+      const matchTitle = (c.title || '').toLowerCase().includes(q);
+      const matchSubj = (c.subject || '').toLowerCase().includes(q);
+      const matchBatch = (BATCHES.find(b => b.id === c.batchId)?.name || '').toLowerCase().includes(q);
+      if (!matchTitle && !matchSubj && !matchBatch) return false;
+    }
+    if (subj && c.subject !== subj) return false;
+    if (teach && c.teacher !== teach) return false;
+    if (batchId && c.batchId !== batchId) return false;
+    if (status === 'ready' && countCourseTopics(c) === 0) return false;
+    if (status === 'empty' && countCourseTopics(c) > 0) return false;
+    return true;
+  });
+
+  renderAdminCourses(filtered);
+}
+
+function resetAdminCourseFilters() {
+  if (document.getElementById('admin-course-search')) document.getElementById('admin-course-search').value = '';
+  if (document.getElementById('admin-course-filter-subject')) document.getElementById('admin-course-filter-subject').value = '';
+  if (document.getElementById('admin-course-filter-teacher')) document.getElementById('admin-course-filter-teacher').value = '';
+  if (document.getElementById('admin-course-filter-batch')) document.getElementById('admin-course-filter-batch').value = '';
+  if (document.getElementById('admin-course-filter-status')) document.getElementById('admin-course-filter-status').value = '';
+  renderAdminCourses();
+}
+
+// 2. Teacher Courses Filter
+function filterTeacherCourses() {
+  const q = (document.getElementById('teacher-course-search')?.value || '').trim().toLowerCase();
+  const subj = document.getElementById('teacher-course-filter-subject')?.value || '';
+  const batchId = document.getElementById('teacher-course-filter-batch')?.value || '';
+
+  const courseIds = getTeacherCourseIds();
+  const myCourses = courseIds.map(id => COURSES[id]).filter(Boolean);
+
+  const filtered = myCourses.filter(c => {
+    if (q) {
+      const matchTitle = (c.title || '').toLowerCase().includes(q);
+      const matchSubj = (c.subject || '').toLowerCase().includes(q);
+      if (!matchTitle && !matchSubj) return false;
+    }
+    if (subj && c.subject !== subj) return false;
+    if (batchId && c.batchId !== batchId) return false;
+    return true;
+  });
+
+  renderTeacherCourses(filtered);
+}
+
+function resetTeacherCourseFilters() {
+  if (document.getElementById('teacher-course-search')) document.getElementById('teacher-course-search').value = '';
+  if (document.getElementById('teacher-course-filter-subject')) document.getElementById('teacher-course-filter-subject').value = '';
+  if (document.getElementById('teacher-course-filter-batch')) document.getElementById('teacher-course-filter-batch').value = '';
+  renderTeacherCourses();
+}
+
+// 3. Student Courses Filter
+function filterStudentCourses() {
+  const q = (document.getElementById('student-course-search')?.value || '').trim().toLowerCase();
+  const subj = document.getElementById('student-course-filter-subject')?.value || '';
+  const prog = document.getElementById('student-course-filter-progress')?.value || '';
+
+  const student = getActiveStudent();
+  const myCourses = (student.enrolledCourseIds || []).map(id => COURSES[id]).filter(Boolean);
+
+  const filtered = myCourses.filter(c => {
+    if (q) {
+      const matchTitle = (c.title || '').toLowerCase().includes(q);
+      const matchSubj = (c.subject || '').toLowerCase().includes(q);
+      if (!matchTitle && !matchSubj) return false;
+    }
+    if (subj && c.subject !== subj) return false;
+    if (prog) {
+      const p = courseProgress(c.id);
+      if (prog === 'completed' && p < 100) return false;
+      if (prog === 'in-progress' && p >= 100) return false;
+    }
+    return true;
+  });
+
+  renderCoursesList(filtered);
+}
+
+function resetStudentCourseFilters() {
+  if (document.getElementById('student-course-search')) document.getElementById('student-course-search').value = '';
+  if (document.getElementById('student-course-filter-subject')) document.getElementById('student-course-filter-subject').value = '';
+  if (document.getElementById('student-course-filter-progress')) document.getElementById('student-course-filter-progress').value = '';
+  renderCoursesList();
+}
+
+// 4. Admin Batches Filter
+function filterAdminBatches() {
+  const q = (document.getElementById('admin-batch-search')?.value || '').trim().toLowerCase();
+  const testName = document.getElementById('admin-batch-filter-test')?.value || '';
+  const status = document.getElementById('admin-batch-filter-status')?.value || '';
+
+  const filtered = BATCHES.filter(b => {
+    if (q && !(b.name || '').toLowerCase().includes(q)) return false;
+    if (testName && (b.entryTest || '') !== testName && (b.entryTestId || '') !== testName) return false;
+    if (status && b.status !== status) return false;
+    return true;
+  });
+
+  renderAdminBatches(filtered);
+}
+
+function resetAdminBatchFilters() {
+  if (document.getElementById('admin-batch-search')) document.getElementById('admin-batch-search').value = '';
+  if (document.getElementById('admin-batch-filter-test')) document.getElementById('admin-batch-filter-test').value = '';
+  if (document.getElementById('admin-batch-filter-status')) document.getElementById('admin-batch-filter-status').value = '';
+  renderAdminBatches();
 }

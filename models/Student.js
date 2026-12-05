@@ -49,6 +49,8 @@ const quizScoreSchema = new mongoose.Schema({
   // client's numbers as gospel. min/max here plus a check in the route.
   score:    { type: Number, min: 0, default: 0 },
   total:    { type: Number, min: 1, default: 1 },
+  latestScore: { type: Number },
+  bestScore:   { type: Number },
   date: String,
   feedback: { type: String, maxlength: 2000 },
   isAIRetry: Boolean, courseId: Number,

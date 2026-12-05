@@ -91,3 +91,15 @@ test('Attendance API - POST /api/attendance parses JSON and notifies newly absen
   const s1Notif = await Notification.findOne({ userId: String(student1User._id), title: 'Marked absent' });
   assert.equal(s1Notif, null);
 });
+
+test('Attendance API - GET /api/attendance/my-course/:courseId allows student to fetch their audit log without 403', async () => {
+  const s1Token = makeToken(student1User);
+  const res = await request(app)
+    .get('/api/attendance/my-course/105')
+    .set('Authorization', `Bearer ${s1Token}`);
+
+  assert.equal(res.status, 200, `Expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
+  assert.equal(res.body.course.id, 105);
+  assert.equal(res.body.student.id, 'S001');
+  assert.ok(Array.isArray(res.body.lectures));
+});

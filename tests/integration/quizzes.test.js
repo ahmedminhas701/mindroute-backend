@@ -187,4 +187,26 @@ test('Integration - Student attempts quiz, gets auto-graded score saved to stude
   assert.equal(recorded.score, 1);
   assert.equal(recorded.total, 2);
   assert.equal(recorded.topic, 'Cell Organelles Pop Quiz');
+
+  // Second attempt where student scores LESS (0 out of 2)
+  const attempt2Res = await request(app)
+    .post(`/api/quizzes/${quiz._id}/attempt`)
+    .set('Authorization', `Bearer ${studentToken}`)
+    .send({
+      answers: {
+        0: 0, // wrong
+        1: 1, // wrong
+      },
+    });
+
+  assert.equal(attempt2Res.status, 200);
+  assert.equal(attempt2Res.body.score, 0); // latest attempt score
+  assert.equal(attempt2Res.body.attemptNum, 2);
+
+  // Latest marks of 2nd attempt must be recorded on the student record (even if lower than attempt 1)!
+  const studentAfterReattempt = await Student.findOne({ email: 'bilal@mindroute.com' });
+  const finalRecord = studentAfterReattempt.quizScores.find(q => q.topicId === `quiz-${quiz._id}`);
+  assert.equal(finalRecord.score, 0); // Latest score (0/2 from attempt 2) is used, overriding the previous 1/2!
+  assert.equal(finalRecord.attemptNum, 2);
+  assert.equal(finalRecord.latestScore, 0);
 });

@@ -37,6 +37,18 @@ test('Validation - escapeHtml & esc', () => {
   assert.equal(V.escapeHtml(undefined), '');
 });
 
+test('Validation - formatMathText', () => {
+  assert.equal(
+    V.formatMathText('What is the value of \\int_{-\\pi}^{\\pi} \\sin^5(x) \\cos^2(x) dx?'),
+    'What is the value of ∫[-π to π] sin⁵(x) cos²(x) dx?'
+  );
+  assert.equal(V.formatMathText('2\\pi'), '2π');
+  assert.equal(V.formatMathText('\\pi/2'), 'π/2');
+  assert.equal(V.formatMathText('\\frac{3x^2 + 1}{2\\pi}'), '(3x² + 1)/(2π)');
+  assert.equal(V.formatMathText('\\sqrt{x^2 + y^2}'), '√(x² + y²)');
+  assert.equal(V.formatMathText('Plain text question?'), 'Plain text question?');
+});
+
 test('Validation - isSafeKey', () => {
   assert.equal(V.isSafeKey('title'), true);
   assert.equal(V.isSafeKey('description'), true);

@@ -56,6 +56,19 @@
         <h1>Enrolled Courses</h1>
         <p>Click a course to open the Learning Hub and access lectures, notes, quizzes and assignments.</p>
       </div>
+      <!-- Course Filters (Student) -->
+      <div class="filter-bar" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;background:var(--white);padding:0.75rem 1rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:1.25rem">
+        <input type="text" id="student-course-search" class="form-control" placeholder="Search my courses..." style="max-width:240px;height:34px;font-size:0.8rem" oninput="filterStudentCourses()">
+        <select id="student-course-filter-subject" class="form-control" style="max-width:180px;height:34px;font-size:0.8rem" onchange="filterStudentCourses()">
+          <option value="">All Subjects</option>
+        </select>
+        <select id="student-course-filter-progress" class="form-control" style="max-width:180px;height:34px;font-size:0.8rem" onchange="filterStudentCourses()">
+          <option value="">All Statuses</option>
+          <option value="in-progress">In Progress</option>
+          <option value="completed">Completed</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="resetStudentCourseFilters()" style="height:34px;font-size:0.78rem">Reset</button>
+      </div>
       <div class="grid-auto" id="courses-container"></div>
     </div>
   </div>
