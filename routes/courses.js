@@ -651,12 +651,14 @@ router.post('/:id/topics/:topicId/generate-ai-quiz', async (req, res) => {
 
     const topicTitle = targetTopic ? targetTopic.title : 'Curriculum Review';
 
+    const avoidQuestions = Array.isArray(req.body.avoidQuestions) ? req.body.avoidQuestions.slice(0, 60) : [];
     const questions = await generateAIQuizQuestions({
       topicTitle,
       subject: course.subject || 'General',
       courseTitle: course.title,
       count: 10,
-      existingQuestions
+      existingQuestions,
+      avoidQuestions
     });
 
     res.json({

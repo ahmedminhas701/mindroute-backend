@@ -311,13 +311,15 @@ router.post('/:id/generate-ai-reattempt', async (req, res) => {
 
     const course = await Course.findOne({ id: quiz.courseId }).lean();
 
-    // Generate at least 10 brand-new MCQs that do NOT repeat attempt 1 questions
+    // Generate at least 10 brand-new MCQs that do NOT repeat attempt 1 or previously seen questions
+    const avoidQuestions = Array.isArray(req.body.avoidQuestions) ? req.body.avoidQuestions.slice(0, 60) : [];
     const aiQuestions = await generateAIQuizQuestions({
       topicTitle: quiz.title,
       subject: course ? course.subject : 'General',
       courseTitle: course ? course.title : '',
       count: 10,
-      existingQuestions: quiz.questions || []
+      existingQuestions: quiz.questions || [],
+      avoidQuestions
     });
 
     const studyNotes = generateAIStudyNotes({
@@ -367,11 +369,13 @@ router.post('/:id/attempt', restrictTo('student'), async (req, res) => {
 
     const course = await Course.findOne({ id: quiz.courseId }).lean();
     const isSecondAttempt = currentAttempts === 1 || !!req.body.isAIRetry;
+    const useSubmittedQuestions = (isSecondAttempt || !!req.body.isRefreshedVariant) &&
+      Array.isArray(req.body.questions) && req.body.questions.length >= 2;
 
-    // For Attempt 2: evaluate against the AI/variant questions provided in the request body
-    // For Attempt 1: evaluate against the teacher's published quiz questions
+    // For Attempt 2 or a refreshed anti-cheat Attempt 1 variant: evaluate against provided questions
+    // For normal Attempt 1: evaluate against the teacher's published quiz questions
     let questions = quiz.questions || [];
-    if (isSecondAttempt && Array.isArray(req.body.questions) && req.body.questions.length >= 2) {
+    if (useSubmittedQuestions) {
       questions = req.body.questions;
     }
 

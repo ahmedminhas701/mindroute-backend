@@ -681,28 +681,35 @@ router.post('/:id/quiz-scores', restrictTo('student'), async (req, res) => {
     }
 
     const answers = Array.isArray(req.body.answers) ? req.body.answers : [];
-    if (answers.length > quiz.questions.length) return res.status(400).json({ message: 'Too many answers for this quiz.' });
+    const isVariant = (used === 1 || !!req.body.isAIRetry || !!req.body.isRefreshedVariant) &&
+      Array.isArray(req.body.questions) && req.body.questions.length >= 2;
+    const questionsList = isVariant ? req.body.questions : quiz.questions;
+
+    if (answers.length > questionsList.length) return res.status(400).json({ message: 'Too many answers for this quiz.' });
 
     let score = 0;
-    const correctAnswers = quiz.questions.map((q, i) => {
+    const correctAnswers = questionsList.map((q, i) => {
       const correct = Number(q.correct);
       if (Number.isInteger(answers[i]) && answers[i] === correct) score++;
       return correct;
     });
 
+    const attemptNum = used + 1;
+    const pct = questionsList.length > 0 ? Math.round((score / questionsList.length) * 100) : 0;
     const entry = {
       id: existing ? existing.id : 'qs' + Date.now() + Math.random().toString(36).slice(2, 6),
-      topic: found.topic.title,
+      topic: attemptNum > 1 ? `${found.topic.title} (Re-attempt)` : found.topic.title,
       subject: found.course.subject,
       topicId,
       courseId: found.course.id,
       score: score, // Latest attempt marks used
-      total: quiz.questions.length,
+      total: questionsList.length,
       latestScore: score,
       bestScore: existing && typeof existing.score === 'number' ? Math.max(existing.score, score) : score,
-      attemptNum: used + 1,
+      isAIRetry: used === 1 || !!req.body.isAIRetry,
+      attemptNum,
       date: new Date().toISOString().slice(0, 10),
-      feedback: existing ? existing.feedback : '',
+      feedback: `Attempt ${attemptNum}/2: latest score is ${score}/${questionsList.length} (${pct}%). Latest attempt marks recorded.`,
     };
     if (existing) Object.assign(existing, entry); else student.quizScores.push(entry);
     await student.save();

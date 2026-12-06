@@ -192,6 +192,38 @@ router.get('/status', async (req, res) => {
   });
 });
 
+// POST /api/ai/chat - Direct AI chat probe (useful in Postman to confirm the LLM responds properly)
+router.post('/chat', rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  keyFn: req => [`chat:${req.user._id}`],
+  message: 'Too many chat requests this hour.',
+}), async (req, res) => {
+  const message = typeof req.body.message === 'string' ? req.body.message.trim().slice(0, 1000) : '';
+  if (!message) {
+    return res.status(400).json({ message: 'Provide a non-empty "message" string in the JSON body.' });
+  }
+  const sys = typeof req.body.systemPrompt === 'string' && req.body.systemPrompt.trim()
+    ? req.body.systemPrompt.trim().slice(0, 500)
+    : 'You are a helpful academic assistant for MindRoute LMS. Use clean plain text and Unicode math symbols (π, ∫, √) instead of raw LaTeX.';
+  try {
+    const start = Date.now();
+    const reply = await callAI(sys, message, 800);
+    return res.json({
+      ok: true,
+      reply: formatMathText(String(reply).trim()),
+      latencyMs: Date.now() - start,
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    return res.status(503).json({
+      ok: false,
+      message: 'AI provider is not configured or failed to respond.',
+      error: err.message
+    });
+  }
+});
+
 // Student rate-limiting & authorization for study notes and practice endpoints
 router.use(restrictTo('student'));
 router.use(rateLimit({

@@ -473,7 +473,7 @@ async function callExternalAIQuizAPI(promptText) {
           body: JSON.stringify({
             contents: [{ parts: [{ text: promptText }] }],
             generationConfig: {
-              temperature: 0.3,
+              temperature: 0.75,
               responseMimeType: 'application/json'
             }
           }),
@@ -580,11 +580,19 @@ async function generateAIQuizQuestions({
   subject = 'General',
   courseTitle = '',
   count = 10,
-  existingQuestions = []
+  existingQuestions = [],
+  avoidQuestions = []
 }) {
-  const existingTexts = new Set(
-    existingQuestions.map(q => String(q.q || '').trim().toLowerCase())
-  );
+  const normalizeQ = str => formatMathText(String(str || '').trim()).toLowerCase();
+  const existingTexts = new Set([
+    ...existingQuestions.map(q => normalizeQ(typeof q === 'string' ? q : q.q)),
+    ...avoidQuestions.map(q => normalizeQ(typeof q === 'string' ? q : q.q)),
+  ].filter(Boolean));
+
+  const avoidSample = [...existingTexts].slice(0, 15);
+  const avoidClause = avoidSample.length
+    ? `\nANTI-CHEAT VARIATION REQUIREMENT (Seed ${Math.floor(Math.random() * 100000)}):\n- Generate completely NEW and DIFFERENT questions from scratch.\n- Do NOT repeat, copy, or paraphrase any of these previously seen questions:\n${avoidSample.map((t, i) => `  ${i + 1}. ${t.slice(0, 140)}`).join('\n')}`
+    : '';
 
   // Attempt external AI generation if available
   const prompt = `Create a rigorous 10-question multiple-choice exam for the topic "${topicTitle}" in the subject "${subject}" for university entrance preparation (MDCAT/ECAT/BCAT).
@@ -593,6 +601,7 @@ Each question must have:
 - "options": an array of 4 distinct plausible options (concise)
 - "correct": the integer index (0, 1, 2, or 3) of the correct option
 - "explanation": a concise rationale (under 20 words) explaining why that option is correct.
+${avoidClause}
 
 CRITICAL MATHEMATICAL & SCIENTIFIC NOTATION RULE:
 - NEVER use raw LaTeX backslashes or markup (do NOT write \\int, \\frac, \\sqrt, \\pi, \\sin, \\cos, \\pm, \\theta, \\times).
@@ -610,7 +619,7 @@ Return a JSON array of 10 objects: [{"q": "...", "options": ["A","B","C","D"], "
   if (externalQuestions && Array.isArray(externalQuestions) && externalQuestions.length >= 10) {
     const cleaned = externalQuestions
       .filter(q => q && q.q && Array.isArray(q.options) && q.options.length >= 4 && Number.isInteger(q.correct))
-      .filter(q => !existingTexts.has(String(q.q).trim().toLowerCase()))
+      .filter(q => !existingTexts.has(normalizeQ(q.q)))
       .slice(0, Math.max(count, 10))
       .map(q => ({
         q: formatMathText(String(q.q).trim()),
@@ -639,13 +648,13 @@ Return a JSON array of 10 objects: [{"q": "...", "options": ["A","B","C","D"], "
   const domain = detectDomain(subject, topicTitle);
   let pool = DOMAIN_QUESTION_POOLS[domain] || DOMAIN_QUESTION_POOLS.general;
 
-  // Filter out any questions matching attempt 1
-  let candidates = pool.filter(q => !existingTexts.has(q.q.trim().toLowerCase()));
+  // Filter out any questions matching attempt 1 or previously seen refreshed attempts
+  let candidates = pool.filter(q => !existingTexts.has(normalizeQ(q.q)));
 
   // If pool was exhausted, pull complementary items from other relevant pools
   if (candidates.length < 10) {
-    const backupPool = domain !== 'general' ? DOMAIN_QUESTION_POOLS.general : DOMAIN_QUESTION_POOLS.mathematics;
-    candidates = candidates.concat(backupPool.filter(q => !existingTexts.has(q.q.trim().toLowerCase())));
+    const allPools = Object.values(DOMAIN_QUESTION_POOLS).flat();
+    candidates = candidates.concat(allPools.filter(q => !existingTexts.has(normalizeQ(q.q))));
   }
 
   // Shuffle and pick

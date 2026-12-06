@@ -1676,28 +1676,115 @@ function fallbackCopyText(text) {
   document.body.removeChild(ta);
 }
 
-/** Renders the "Today" / "Tomorrow" class list widgets on the student dashboard. */
-function renderDayClasses(containerId, dayName, label) {
+/** Resolves and normalizes a class meeting URL from `r.link` or `r.room`. */
+function getScheduleMeetUrl(r) {
+  if (!r) return '';
+  const roomStr = r.room ? String(r.room).trim() : '';
+  const candidate = String(r.link || '').trim() || (/^https?:\/\//i.test(roomStr) ? roomStr : '');
+  if (!candidate || /^(javascript|data|vbscript):/i.test(candidate)) return '';
+  if (/^https?:\/\//i.test(candidate)) return candidate;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(candidate)) return 'https://' + candidate;
+  return '';
+}
+
+/** Opens a schedule meeting link in a new tab (`target="_blank"`) safely. */
+function openScheduleLink(url, ev) {
+  if (ev) ev.stopPropagation();
+  if (!url) return;
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** Opens the meeting link stored inside a `.day-card`'s `.class-info` when the card itself is clicked. */
+function openScheduleCardLink(cardEl, ev) {
+  if (!cardEl) return;
+  if (ev && ev.target && ev.target.closest('a, button, input, select, textarea')) return;
+  const linkEl = cardEl.querySelector('.class-info a.class-meet-link');
+  const url = (linkEl && linkEl.getAttribute('href')) || cardEl.getAttribute('data-meet-url') || '';
+  if (url) openScheduleLink(url, ev);
+}
+
+/** Renders one `.day-class` schedule row consistently for both Teacher and Student panels. */
+function renderScheduleClassRow(r, opts = {}) {
+  const { isTeacher = false, allowEdit = false, idx = null, compact = false } = opts;
+  const meetUrl = getScheduleMeetUrl(r);
+  const canEdit = allowEdit && idx !== null && idx !== undefined;
+  const isClickable = !!meetUrl || canEdit;
+  const rowOnclick = meetUrl
+    ? `openScheduleLink('${escAttr(meetUrl)}', event)`
+    : (canEdit ? `event.stopPropagation();editClass(${idx})` : '');
+  const rowTitle = meetUrl
+    ? 'Click to open class link in new tab'
+    : (canEdit ? 'Click to edit class' : '');
+  const badgeClass = r.type === 'physical' ? 'badge-green' : 'badge-blue';
+  const badgeLabel = r.type === 'physical' ? 'Physical' : 'Online';
+  const roomText = r.room || (r.type === 'online' ? 'Online Class' : 'TBA');
+  const coursePrefix = isTeacher && r.course ? `${esc(r.course)} &bull; ` : '';
+
+  const linkHtml = meetUrl
+    ? `<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="class-meet-link" onclick="event.stopPropagation()" title="${escAttr(meetUrl)}">🔗 ${esc(meetUrl)}</a>`
+    : '';
+
+  const actions = [];
+  if (meetUrl) {
+    actions.push(`<button type="button" class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.25rem 0.5rem;border:1px solid var(--border)" title="Copy Link to Clipboard">${compact ? '📋 Copy' : '📋 Copy Link'}</button>`);
+    actions.push(`<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="btn ${compact ? 'btn-outline' : 'btn-primary'} btn-sm" style="font-size:0.75rem;padding:0.25rem 0.6rem">${compact ? 'Join &rarr;' : 'Join Online &rarr;'}</a>`);
+  }
+  if (canEdit) {
+    actions.push(`<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();editClass(${idx})" style="font-size:0.7rem;padding:0.22rem 0.5rem">Edit</button>`);
+  }
+
+  return `<div class="day-class${isClickable ? ' clickable' : ''}"${meetUrl ? ` data-meet-url="${escAttr(meetUrl)}"` : ''}${rowOnclick ? ` onclick="${rowOnclick}"` : ''}${rowTitle ? ` title="${rowTitle}"` : ''}>
+    <div class="class-time">${esc(r.time)}</div>
+    <div class="class-info" style="flex:1;min-width:0">
+      <h4>${esc(r.subject || 'Unknown subject')} <span class="badge ${badgeClass}">${badgeLabel}</span></h4>
+      <p>${coursePrefix}${esc(roomText)} &bull; ${esc(r.duration || 60)} min</p>
+      ${linkHtml}
+    </div>
+    ${actions.length ? `<div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">${actions.join('')}</div>` : ''}
+  </div>`;
+}
+
+/** Renders a `.day-card` container that is also clickable (`target="_blank"`) when it contains a class link. */
+function renderScheduleDayCard(day, today, classes, opts = {}) {
+  const { isTeacher = false, allowEdit = false, emptyHtml = '' } = opts;
+  const isToday = day === today;
+  const rows = classes.length
+    ? classes.map(item => {
+        const r = item.row || item;
+        const idx = item.idx !== undefined ? item.idx : null;
+        return renderScheduleClassRow(r, { isTeacher, allowEdit, idx, compact: false });
+      }).join('')
+    : emptyHtml;
+  const cardMeetUrl = classes
+    .map(item => getScheduleMeetUrl(item.row || item))
+    .find(Boolean) || '';
+
+  return `<div class="day-card${cardMeetUrl ? ' clickable' : ''}"${cardMeetUrl ? ` data-meet-url="${escAttr(cardMeetUrl)}" onclick="openScheduleCardLink(this, event)" title="Click to open class link in new tab"` : ''}>
+    <div class="day-card-head ${isToday ? 'today' : ''}">${esc(day)}${isToday ? ' - Today' : ''}</div>
+    ${rows}
+  </div>`;
+}
+
+/** Renders the "Today" / "Tomorrow" class list widgets on the student and teacher dashboards. */
+function renderDayClasses(containerId, dayName, label, opts = {}) {
   const el = document.getElementById(containerId);
   if (!el) return;
-  const classes = TEACHER_SCHEDULE.filter(r => r.day === dayName).sort((a, b) => String(a.time).localeCompare(String(b.time)));
-  if (!classes.length) { el.innerHTML = `<p style="color:var(--text-light);font-size:0.8rem">No classes ${esc(label)}.</p>`; return; }
-  el.innerHTML = classes.map(r => {
-    const meetUrl = (r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '')).trim();
-    return `<div class="day-class" style="${meetUrl ? 'cursor:pointer;' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : ''} title="${meetUrl ? 'Click to open class link' : ''}">
-      <div class="class-time">${esc(r.time)}</div>
-      <div class="class-info" style="flex:1;min-width:0">
-        <h4>${esc(r.subject)} <span class="badge ${r.type === 'physical' ? 'badge-green' : 'badge-blue'}">${r.type === 'physical' ? 'Physical' : 'Online'}</span></h4>
-        <p>${esc(r.room || (r.type === 'online' ? 'Online Class' : 'TBA'))} &bull; ${esc(r.duration || 60)} min</p>
-        ${meetUrl ? `<div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--text-mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;margin-top:2px" title="${escAttr(meetUrl)}">🔗 ${esc(meetUrl)}</div>` : ''}
-      </div>
-      ${meetUrl ? `
-        <div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
-          <button class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.25rem 0.5rem;border:1px solid var(--border)" title="Copy Link to Clipboard">📋 Copy</button>
-          <a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="font-size:0.75rem;padding:0.25rem 0.6rem">Join &rarr;</a>
-        </div>` : ''}
-    </div>`;
-  }).join('');
+  const { isTeacher = false } = opts;
+  const source = isTeacher ? myScheduleRows().map(x => x.row) : TEACHER_SCHEDULE;
+  const classes = source
+    .filter(r => r.day === dayName)
+    .sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  if (!classes.length) {
+    el.innerHTML = `<p style="color:var(--text-light);font-size:0.8rem">No classes ${esc(label)}.</p>`;
+    return;
+  }
+  el.innerHTML = classes.map(r => renderScheduleClassRow(r, { isTeacher, compact: true })).join('');
 }
 
 /** Renders the "My Courses" grid page (one card per enrolled course). */
@@ -2161,72 +2248,82 @@ function buildPanel(c, topic, course) {
     const used = prev ? (prev.attemptNum || 1) : 0;
     const maxAttempts = 2;   // must match MAX_QUIZ_ATTEMPTS on the server
     const courseId = course ? Number(course.id) : null;
-    const containerSafe = 'ai-reattempt-wrap-' + topic.id.replace(/[^a-z0-9]/gi, '_');
+    const safeTopicKey = topic.id.replace(/[^a-z0-9]/gi, '_');
+    const containerSafe = 'ai-reattempt-wrap-' + safeTopicKey;
+    const attempt1Wrap = 'topic-quiz-wrap-' + safeTopicKey;
+    const guard = getQuizAttemptState('topic_' + topic.id);
 
     if (used >= maxAttempts) {
       return `
-        <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:0.85rem">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem">
-            <div>
-              <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Assessment Complete</div>
-              <div style="font-size:1.15rem;font-weight:700;color:var(--text-dark);font-family:var(--font-mono)">
-                Recorded Score: ${esc(prev.score)} / ${esc(prev.total)} (${prevPct}%)
+        <div class="topic-quiz-root" data-topic-id="${escAttr(topic.id)}">
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:0.85rem">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem">
+              <div>
+                <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Assessment Complete</div>
+                <div style="font-size:1.15rem;font-weight:700;color:var(--text-dark);font-family:var(--font-mono)">
+                  Recorded Score: ${esc(prev.score)} / ${esc(prev.total)} (${prevPct}%)
+                </div>
               </div>
+              <span class="badge badge-ghost">2 of 2 Attempts Used</span>
             </div>
-            <span class="badge badge-ghost">2 of 2 Attempts Used</span>
+            <p style="font-size:0.78rem;color:var(--text-mid);margin:0">
+              You have completed all available attempts for this quiz. Your latest score has been recorded to your performance report.
+            </p>
           </div>
-          <p style="font-size:0.78rem;color:var(--text-mid);margin:0">
-            You have completed all available attempts for this quiz. Your latest score has been recorded to your performance report.
-          </p>
         </div>`;
     }
 
     if (used === 1) {
       return `
-        <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:0.85rem">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.65rem;flex-wrap:wrap;gap:0.5rem">
-            <div>
-              <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Attempt 1 Completed</div>
-              <div style="font-size:1.15rem;font-weight:700;color:${prevPct >= 70 ? 'var(--success)' : 'var(--danger)'};font-family:var(--font-mono)">
-                Attempt 1 Score: ${esc(prev.score)} / ${esc(prev.total)} (${prevPct}%)
+        <div class="topic-quiz-root" data-topic-id="${escAttr(topic.id)}">
+          <div id="topic-quiz-gate-${safeTopicKey}" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem;margin-bottom:0.85rem">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.65rem;flex-wrap:wrap;gap:0.5rem">
+              <div>
+                <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Attempt 1 Completed</div>
+                <div style="font-size:1.15rem;font-weight:700;color:${prevPct >= 70 ? 'var(--success)' : 'var(--danger)'};font-family:var(--font-mono)">
+                  Attempt 1 Score: ${esc(prev.score)} / ${esc(prev.total)} (${prevPct}%)
+                </div>
               </div>
+              <span class="badge ${prevPct >= 70 ? 'badge-green' : 'badge-orange'}">
+                ${prevPct >= 70 ? 'Passed (Good)' : 'Needs Improvement'}
+              </span>
             </div>
-            <span class="badge ${prevPct >= 70 ? 'badge-green' : 'badge-orange'}">
-              ${prevPct >= 70 ? 'Passed (Good)' : 'Needs Improvement'}
-            </span>
+            <p style="font-size:0.8rem;color:var(--text-mid);line-height:1.5;margin-bottom:0.65rem">
+              You have <strong>1 Re-attempt remaining</strong> (Attempt 2 of 2). To ensure fair and genuine preparation, Attempt 2 is a <strong>fresh set of 10 AI-generated questions</strong> for this topic so questions are not simply memorized. Your Attempt 2 marks will replace your previous score.
+            </p>
+            ${guard.started ? `<p style="font-size:0.75rem;color:var(--warning);font-weight:600;margin-bottom:0.65rem">Previous unfinished session detected — starting now will generate a completely new quiz from scratch.</p>` : ''}
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap">
+              <button class="btn btn-navy btn-sm" onclick="openTopicStudyModal('${courseId}','${escAttr(topic.id)}')">
+                Study Topic Notes
+              </button>
+              <button class="btn btn-primary btn-sm" onclick="startTopicAIReattempt('${courseId}','${escAttr(topic.id)}','${containerSafe}')">
+                Start Attempt 2 (10 Questions) &rarr;
+              </button>
+            </div>
           </div>
-          <p style="font-size:0.8rem;color:var(--text-mid);line-height:1.5;margin-bottom:0.85rem">
-            You have <strong>1 Re-attempt remaining</strong> (Attempt 2 of 2). To ensure fair and genuine preparation, Attempt 2 is a <strong>fresh set of 10 AI-generated questions</strong> for this topic so questions are not simply memorized.
-          </p>
-          <div style="display:flex;gap:0.6rem;flex-wrap:wrap">
-            <button class="btn btn-navy btn-sm" onclick="openTopicStudyModal('${courseId}','${escAttr(topic.id)}')">
-              Study Topic Notes
-            </button>
-            <button class="btn btn-primary btn-sm" onclick="startTopicAIReattempt('${courseId}','${escAttr(topic.id)}','${containerSafe}')">
-              Start Attempt 2 (10 Questions)
-            </button>
-          </div>
-        </div>
-        <div id="${containerSafe}"></div>`;
+          <div id="${containerSafe}"></div>
+        </div>`;
     }
 
-    const qs = questions.map((q, qi) => `
-      <div class="quiz-q">
-        <p>Q${qi + 1}. ${fmtMath(q.q)}</p>
-        ${(q.options || []).map((opt, oi) => `
-          <div class="quiz-opt" data-qi="${qi}" data-oi="${oi}" onclick="pickOpt(this)">
-            <span class="quiz-opt-label">${String.fromCharCode(65 + oi)}</span> ${fmtMath(opt)}
-          </div>`).join('')}
-      </div>`).join('');
-
     return `
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem">
-        <div style="font-size:0.72rem;color:var(--text-light)">Initial Attempt: 1 of ${maxAttempts}</div>
-        <span class="badge badge-blue">Teacher Assessment</span>
-      </div>
-      <div id="qz${Math.random().toString(36).slice(2, 7)}">${qs}
-        <button class="btn btn-primary btn-sm" onclick="submitQuiz(this, '${escAttr(topic.id)}')" style="margin-top:0.5rem">Submit Initial Quiz</button>
-        <div class="quiz-result"></div>
+      <div class="topic-quiz-root" data-topic-id="${escAttr(topic.id)}">
+        <div id="topic-quiz-gate-${safeTopicKey}" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:1.15rem;margin-bottom:0.85rem">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem;flex-wrap:wrap;gap:0.5rem">
+            <div>
+              <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Ready to Start Quiz?</div>
+              <div style="font-size:1.05rem;font-weight:700;color:var(--text-dark)">${esc(topic.title)} &mdash; Assessment</div>
+            </div>
+            <span class="badge badge-blue">Attempt 1 of ${maxAttempts}</span>
+          </div>
+          <p style="font-size:0.8rem;color:var(--text-mid);line-height:1.5;margin-bottom:0.7rem">
+            This quiz contains <strong>${guard.started ? '10 fresh' : questions.length}</strong> question${questions.length === 1 && !guard.started ? '' : 's'}. Once you start, <strong>refreshing the page or closing the window will discard this quiz</strong> and generate a completely different quiz from scratch on your next open.
+          </p>
+          ${guard.started ? `<p style="font-size:0.75rem;color:var(--warning);font-weight:600;margin-bottom:0.75rem">Previous unfinished quiz detected — clicking Start Quiz will generate a brand-new set of questions.</p>` : ''}
+          <button class="btn btn-primary btn-sm" onclick="startTopicAttempt1('${courseId}','${escAttr(topic.id)}','${attempt1Wrap}')">
+            Start Quiz &rarr;
+          </button>
+        </div>
+        <div id="${attempt1Wrap}"></div>
       </div>`;
   }
 
@@ -2299,8 +2396,142 @@ function pickOpt(el) {
   el.classList.add('selected');
 }
 
-/** Grades an in-page topic quiz (not AI-generated) by comparing selected options to each question's `data-ans`. */
-async function submitQuiz(btn, topicId) {
+const _activeTopicVariants = {};
+
+function getQuizGuardKey(quizKey) {
+  const student = getActiveStudent();
+  const session = getSession();
+  const owner = (student && student.id) || (session && session.email) || 'anon';
+  return 'mr_quiz_guard_' + String(owner).replace(/[^a-z0-9_@-]/gi, '_') + '_' + String(quizKey);
+}
+
+function getQuizAttemptState(quizKey) {
+  try {
+    const raw = localStorage.getItem(getQuizGuardKey(quizKey));
+    if (!raw) return { started: false, seenQuestions: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      started: !!parsed.started,
+      seenQuestions: Array.isArray(parsed.seenQuestions) ? parsed.seenQuestions : [],
+    };
+  } catch (_) {
+    return { started: false, seenQuestions: [] };
+  }
+}
+
+function markQuizAttemptStarted(quizKey, questionTexts = []) {
+  try {
+    const prev = getQuizAttemptState(quizKey);
+    const merged = [...prev.seenQuestions];
+    questionTexts.forEach(t => {
+      const clean = String(t || '').trim();
+      if (clean && !merged.includes(clean)) merged.push(clean);
+    });
+    localStorage.setItem(getQuizGuardKey(quizKey), JSON.stringify({
+      started: true,
+      seenQuestions: merged.slice(-60),
+    }));
+  } catch (_) {}
+}
+
+function clearQuizAttemptStarted(quizKey, keepSeen = true) {
+  try {
+    const prev = getQuizAttemptState(quizKey);
+    if (!keepSeen) {
+      localStorage.removeItem(getQuizGuardKey(quizKey));
+      return;
+    }
+    localStorage.setItem(getQuizGuardKey(quizKey), JSON.stringify({
+      started: false,
+      seenQuestions: prev.seenQuestions,
+    }));
+  } catch (_) {}
+}
+
+function refreshTopicQuizPanel(topicId) {
+  const root = document.querySelector(`.topic-quiz-root[data-topic-id="${CSS.escape ? CSS.escape(topicId) : topicId}"]`);
+  if (!root) return;
+  const topicObj = findTopicById(topicId);
+  if (!topicObj) return;
+  let parentCourse = null;
+  for (const cid in COURSES) {
+    const c = COURSES[cid];
+    if (c && c.weeks && c.weeks.some(w => (w.topics || []).some(t => t.id === topicId))) {
+      parentCourse = c;
+      break;
+    }
+  }
+  const quizContent = (topicObj.contents || []).find(c => c.type === 'quiz');
+  if (!quizContent) return;
+  const panel = root.closest('.content-panel');
+  if (panel) {
+    panel.innerHTML = buildPanel(quizContent, topicObj, parentCourse);
+  }
+}
+
+/** Starts Attempt 1 of an in-page topic quiz only after the student explicitly clicks Start Quiz. */
+async function startTopicAttempt1(courseId, topicId, containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const safeTopicKey = topicId.replace(/[^a-z0-9]/gi, '_');
+  const gate = document.getElementById('topic-quiz-gate-' + safeTopicKey);
+  if (gate) gate.style.display = 'none';
+
+  const topicObj = findTopicById(topicId);
+  const quizContent = topicObj && (topicObj.contents || []).find(c => c.type === 'quiz');
+  const baseQuestions = (quizContent && Array.isArray(quizContent.questions)) ? quizContent.questions : [];
+  if (!baseQuestions.length) return;
+
+  const guardKey = 'topic_' + topicId;
+  const guard = getQuizAttemptState(guardKey);
+  let questionsToShow = baseQuestions;
+  let isRefreshedVariant = false;
+
+  if (guard.started) {
+    container.innerHTML = '<div style="background:var(--white);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;text-align:center"><div class="spinner" style="margin:0 auto 0.75rem"></div><div style="font-weight:600;font-size:0.88rem">Generating Fresh Quiz from Scratch...</div><p style="font-size:0.75rem;color:var(--text-light);margin-top:2px">Previous unfinished attempt detected. Preparing a brand-new set of questions.</p></div>';
+    try {
+      const data = await apiFetch(`/courses/${courseId}/topics/${topicId}/generate-ai-quiz`, {
+        method: 'POST',
+        body: JSON.stringify({ avoidQuestions: guard.seenQuestions }),
+      });
+      if (Array.isArray(data.questions) && data.questions.length >= 2) {
+        questionsToShow = data.questions;
+        isRefreshedVariant = true;
+        _activeTopicVariants[topicId] = questionsToShow;
+      }
+    } catch (err) {
+      if (gate) gate.style.display = '';
+      container.innerHTML = `<p style="color:var(--danger);font-size:0.82rem">${esc(err.message || 'Could not generate fresh quiz.')}</p>`;
+      return;
+    }
+  } else {
+    delete _activeTopicVariants[topicId];
+  }
+
+  markQuizAttemptStarted(guardKey, questionsToShow.map(q => q.q));
+
+  const qs = questionsToShow.map((q, qi) => `
+    <div class="quiz-q">
+      <p>Q${qi + 1}. ${fmtMath(q.q)}</p>
+      ${(q.options || []).map((opt, oi) => `
+        <div class="quiz-opt" data-qi="${qi}" data-oi="${oi}" onclick="pickOpt(this)">
+          <span class="quiz-opt-label">${String.fromCharCode(65 + oi)}</span> ${fmtMath(opt)}
+        </div>`).join('')}
+    </div>`).join('');
+
+  container.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem">
+      <div style="font-size:0.72rem;color:var(--text-light)">Initial Attempt: 1 of 2</div>
+      <span class="badge badge-blue">${isRefreshedVariant ? 'Fresh Assessment' : 'Teacher Assessment'}</span>
+    </div>
+    <div id="qz${Math.random().toString(36).slice(2, 7)}">${qs}
+      <button class="btn btn-primary btn-sm" onclick="submitQuiz(this, '${escAttr(topicId)}', ${isRefreshedVariant})" style="margin-top:0.5rem">Submit Initial Quiz</button>
+      <div class="quiz-result"></div>
+    </div>`;
+}
+
+/** Grades an in-page topic quiz, removes the quiz screen immediately, and saves the result. */
+async function submitQuiz(btn, topicId, isRefreshedVariant = false) {
   const wrap = btn.closest('div[id]');
   const qEls = [...wrap.querySelectorAll('.quiz-q')];
   const answers = qEls.map(qEl => {
@@ -2311,35 +2542,37 @@ async function submitQuiz(btn, topicId) {
   if (blank && !confirm(`${blank} question(s) are unanswered and will count as wrong. Submit anyway?`)) return;
 
   btn.disabled = true;
+  btn.textContent = 'Saving...';
   try {
     const student = getActiveStudent();
+    const payload = { topicId, answers };
+    if (isRefreshedVariant && Array.isArray(_activeTopicVariants[topicId])) {
+      payload.questions = _activeTopicVariants[topicId];
+      payload.isRefreshedVariant = true;
+    }
+
     const r = await apiFetch(`/students/${encodeURIComponent(student.id)}/quiz-scores`, {
       method: 'POST',
-      body: JSON.stringify({ topicId, answers }),
+      body: JSON.stringify(payload),
     });
 
-    qEls.forEach((qEl, qi) => {
-      qEl.querySelectorAll('.quiz-opt').forEach(o => {
-        const oi = parseInt(o.dataset.oi, 10);
-        o.style.pointerEvents = 'none';
-        if (oi === r.correctAnswers[qi]) o.classList.add('correct');
-        else if (oi === answers[qi]) o.classList.add('wrong');
-      });
-    });
+    clearQuizAttemptStarted('topic_' + topicId, true);
+    delete _activeTopicVariants[topicId];
 
-    const score = r.attemptScore; const total = r.entry.total
-    const pct = Math.round(score / total * 100);
-    const ok = pct >= 70;
-    btn.style.display = 'none';
-    const res = wrap.querySelector('.quiz-result');
-    res.style.cssText = `display:block;padding:.7rem .9rem;border-radius:var(--radius);font-weight:500;font-size:.82rem;background:${ok ? 'var(--success-light)' : 'var(--danger-light)'};color:${ok ? 'var(--success)' : 'var(--danger)'};border:1px solid ${ok ? '#bbf7d0' : '#fecaca'}`;
-    res.innerHTML = `You scored <strong style="font-family:var(--font-mono)">${score}/${total}</strong> (${pct}%) - ${ok ? 'Well done.' : 'Review and try again.'} ${r.attemptsLeft > 0 ? `You have ${r.attemptsLeft} attempt left.` : 'No attempts left.'}`;
+    const score = r.attemptScore;
+    const total = r.entry.total;
+    const pct = total > 0 ? Math.round(score / total * 100) : 0;
 
     const existing = student.quizScores.find(q => q.topicId === topicId);
     if (existing) Object.assign(existing, r.entry); else student.quizScores.push(r.entry);
     setTopicDone(topicId, true);
+
+    // Immediately remove the quiz screen and display the saved result summary
+    refreshTopicQuizPanel(topicId);
+    showToast(`Quiz submitted! Score saved: ${score}/${total} (${pct}%).`);
   } catch (err) {
     btn.disabled = false;
+    btn.textContent = 'Submit Initial Quiz';
     showToast(err.message);
   }
 }
@@ -2621,15 +2854,27 @@ async function openTopicStudyModal(courseId, initialTopicId) {
 async function startTopicAIReattempt(courseId, topicId, containerId) {
   const container = document.getElementById(containerId);
   if (!container) return;
+  const safeTopicKey = topicId.replace(/[^a-z0-9]/gi, '_');
+  const gate = document.getElementById('topic-quiz-gate-' + safeTopicKey);
+  if (gate) gate.style.display = 'none';
+
   container.innerHTML = '<div style="background:var(--white);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;text-align:center"><div class="spinner" style="margin:0 auto 0.75rem"></div><div style="font-weight:600;font-size:0.88rem">Generating 10 AI Questions for Attempt 2...</div><p style="font-size:0.75rem;color:var(--text-light);margin-top:2px">Verifying non-duplicate items for fair evaluation.</p></div>';
 
   try {
-    const data = await apiFetch(`/courses/${courseId}/topics/${topicId}/generate-ai-quiz`, { method: 'POST' });
+    const guardKey = 'topic_' + topicId;
+    const guard = getQuizAttemptState(guardKey);
+    const data = await apiFetch(`/courses/${courseId}/topics/${topicId}/generate-ai-quiz`, {
+      method: 'POST',
+      body: JSON.stringify({ avoidQuestions: guard.seenQuestions }),
+    });
     const questions = data.questions || [];
     if (!questions.length) {
+      if (gate) gate.style.display = '';
       container.innerHTML = '<p style="color:var(--danger);font-size:0.82rem">Failed to generate AI questions. Please try again.</p>';
       return;
     }
+
+    markQuizAttemptStarted(guardKey, questions.map(q => q.q));
 
     const qsHtml = questions.map((q, qi) => `
       <div class="quiz-q" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0.9rem;margin-bottom:0.75rem">
@@ -2655,6 +2900,7 @@ async function startTopicAIReattempt(courseId, topicId, containerId) {
       submitTopicAIReattempt(this, courseId, topicId, questions, container);
     };
   } catch (err) {
+    if (gate) gate.style.display = '';
     container.innerHTML = `<p style="color:var(--danger);font-size:0.82rem">${esc(err.message)}</p>`;
   }
 }
@@ -2669,68 +2915,33 @@ async function submitTopicAIReattempt(btn, courseId, topicId, questions, contain
   if (blank && !confirm(`${blank} question(s) are unanswered and will count as wrong. Submit final attempt?`)) return;
 
   btn.disabled = true;
-  btn.textContent = 'Grading Attempt 2...';
+  btn.textContent = 'Saving Attempt 2...';
 
   try {
-    let score = 0;
-    questions.forEach((q, i) => {
-      if (answers[i] !== null && Number(answers[i]) === Number(q.correct)) {
-        score++;
-      }
-    });
-    const total = questions.length;
-    const pct = Math.round(score / total * 100);
-
     const student = getActiveStudent();
-    const entry = {
-      id: 'qs_' + topicId + '_attempt2',
-      topicId,
-      topic: findTopicById(topicId)?.title || 'Topic Quiz',
-      subject: COURSES[courseId]?.subject || 'General',
-      score,
-      total,
-      date: new Date().toISOString().slice(0, 10),
-      courseId: Number(courseId),
-      isAIRetry: true,
-      attemptNum: 2,
-      feedback: `Attempt 2: ${score}/${total} (${pct}%)`,
-    };
+    const r = await apiFetch(`/students/${encodeURIComponent(student.id)}/quiz-scores`, {
+      method: 'POST',
+      body: JSON.stringify({ topicId, answers, questions, isAIRetry: true }),
+    });
+
+    clearQuizAttemptStarted('topic_' + topicId, true);
+
+    const score = r.attemptScore;
+    const total = r.entry.total;
+    const pct = total > 0 ? Math.round(score / total * 100) : 0;
 
     const existingIndex = (student.quizScores || []).findIndex(q => q.topicId === topicId);
     if (existingIndex !== -1) {
-      student.quizScores[existingIndex] = entry;
+      student.quizScores[existingIndex] = r.entry;
     } else {
-      student.quizScores.push(entry);
+      student.quizScores.push(r.entry);
     }
-
-    const topicObj = findTopicById(topicId);
-    const topicTitle = topicObj?.title || 'Topic Quiz';
-    await apiFetch(`/students/${encodeURIComponent(student.id)}/quiz-scores/ai-retry`, {
-      method: 'POST',
-      body: JSON.stringify({ courseId: Number(courseId), topicId, topicTitle, score, total, attemptNum: 2 })
-    }).catch(() => {});
 
     setTopicDone(topicId, true);
 
-    qEls.forEach((qEl, qi) => {
-      qEl.querySelectorAll('.quiz-opt').forEach(o => {
-        const oi = parseInt(o.dataset.oi, 10);
-        o.style.pointerEvents = 'none';
-        if (oi === Number(questions[qi].correct)) o.classList.add('correct');
-        else if (oi === answers[qi]) o.classList.add('wrong');
-      });
-    });
-
-    btn.style.display = 'none';
-    const res = container.querySelector('.quiz-result');
-    res.style.cssText = `display:block;padding:0.8rem 1rem;border-radius:var(--radius);font-weight:600;font-size:0.85rem;background:${pct >= 70 ? 'var(--success-light)' : 'var(--danger-light)'};color:${pct >= 70 ? 'var(--success)' : 'var(--danger)'};border:1px solid ${pct >= 70 ? '#bbf7d0' : '#fecaca'}`;
-    res.innerHTML = `Attempt 2 Score: <strong style="font-family:var(--font-mono)">${score}/${total}</strong> (${pct}%) &bull; All 2/2 attempts completed.`;
-
-    showToast('Final attempt recorded.');
-    setTimeout(() => {
-      const topicEl = document.querySelector(`.topic-item[data-id="${topicId}"]`);
-      if (topicEl) topicEl.click();
-    }, 2200);
+    // Immediately remove the quiz screen and display the saved final result
+    refreshTopicQuizPanel(topicId);
+    showToast(`Attempt 2 submitted! Latest score saved: ${score}/${total} (${pct}%).`);
   } catch (err) {
     btn.disabled = false;
     btn.textContent = 'Submit Final Attempt →';
@@ -2820,7 +3031,12 @@ async function startAIReattemptRunner(quizId) {
   modal.style.display = 'flex';
 
   try {
-    const data = await apiFetch('/quizzes/' + quizId + '/generate-ai-reattempt', { method: 'POST' });
+    const guardKey = 'quiz_' + quizId;
+    const guard = getQuizAttemptState(guardKey);
+    const data = await apiFetch('/quizzes/' + quizId + '/generate-ai-reattempt', {
+      method: 'POST',
+      body: JSON.stringify({ avoidQuestions: guard.seenQuestions }),
+    });
     _activeRunnerQuiz = {
       _id: quizId,
       title: data.title || 'Quiz Re-attempt',
@@ -2829,6 +3045,7 @@ async function startAIReattemptRunner(quizId) {
       isAIRetry: true,
       attemptNum: 2
     };
+    markQuizAttemptStarted(guardKey, (_activeRunnerQuiz.questions || []).map(q => q.q));
     _runnerAnswers = new Array(_activeRunnerQuiz.questions.length).fill(null);
     const timeLimitMins = Number(_activeRunnerQuiz.timeLimit || 0);
     _runnerSecondsLeft = timeLimitMins > 0 ? timeLimitMins * 60 : 0;
@@ -2869,23 +3086,7 @@ function renderSchedule() {
   container.innerHTML = days.map(day => {
     const classes = TEACHER_SCHEDULE.filter(r => r.day === day).sort((a, b) => String(a.time).localeCompare(String(b.time)));
     if (!classes.length) return '';
-    const rows = classes.map(r => {
-      const meetUrl = (r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '')).trim();
-      return `<div class="day-class" style="${meetUrl ? 'cursor:pointer;' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : ''} title="${meetUrl ? 'Click to open class link' : ''}">
-        <div class="class-time">${esc(r.time)}</div>
-        <div class="class-info" style="flex:1;min-width:0">
-          <h4>${esc(r.subject)} <span class="badge ${r.type === 'physical' ? 'badge-green' : 'badge-blue'}">${r.type === 'physical' ? 'Physical' : 'Online'}</span></h4>
-          <p>${esc(r.room || (r.type === 'online' ? 'Online Class' : 'TBA'))} &bull; ${esc(r.duration || 60)} min</p>
-          ${meetUrl ? `<div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--text-mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px;margin-top:2px" title="${escAttr(meetUrl)}">🔗 ${esc(meetUrl)}</div>` : ''}
-        </div>
-        ${meetUrl ? `
-          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0" onclick="event.stopPropagation()">
-            <button class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.25rem 0.55rem;border:1px solid var(--border)" title="Copy Link to Clipboard">📋 Copy Link</button>
-            <a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="font-size:0.75rem;padding:0.25rem 0.65rem">Join Online &rarr;</a>
-          </div>` : ''}
-      </div>`;
-    }).join('');
-    return `<div class="day-card"><div class="day-card-head ${day === today ? 'today' : ''}">${day}${day === today ? ' - Today' : ''}</div>${rows}</div>`;
+    return renderScheduleDayCard(day, today, classes, { isTeacher: false, allowEdit: false });
   }).join('');
 }
 
@@ -3211,7 +3412,7 @@ function renderTeacherDashboard() {
   ).length;
 
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const todayClasses = TEACHER_SCHEDULE.filter(r => r.day === today).length;
+  const todayClasses = myScheduleRows().filter(({ row }) => row.day === today).length;
 
   const statsEl = document.getElementById('t-stats');
   if (statsEl) statsEl.innerHTML = `
@@ -3281,27 +3482,7 @@ function renderTeacherDashboard() {
   }
 
   // Today's classes widget
-  const tcEl = document.getElementById('t-today-classes');
-  if (tcEl) {
-    const classes = TEACHER_SCHEDULE.filter(r => r.day === today);
-    if (!classes.length) {
-      tcEl.innerHTML = '<p style="color:var(--text-light);font-size:0.82rem">No classes today.</p>';
-    } else {
-      classes.forEach(r => {
-        const badge = r.type === 'online'
-          ? `<span class="badge badge-blue">Online</span>`
-          : `<span class="badge badge-green">Physical</span>`;
-        tcEl.innerHTML += `
-          <div class="day-class" style="padding:0.6rem 0">
-            <div class="class-time">${r.time}</div>
-            <div class="class-info">
-              <h4>${esc(r.subject)} ${badge}</h4>
-              <p>${esc(r.room)} · ${esc(r.duration)} min</p>
-            </div>
-          </div>`;
-      });
-    }
-  }
+  renderDayClasses('t-today-classes', today, 'today', { isTeacher: true });
 
   // Recent activity table - last submissions + quiz completions across the teacher's courses
   const tbody = document.getElementById('t-activity-tbody');
@@ -4503,36 +4684,19 @@ function myScheduleRows() {
 function renderTeacherSchedule() {
   const grid = document.getElementById('teacher-schedule-grid');
   if (!grid) return;
-  grid.innerHTML = '';
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
   const mine = myScheduleRows();
 
-  let html = '';
-  days.forEach(day => {
+  const html = days.map(day => {
     const classes = mine.filter(({ row }) => row.day === day)
                         .sort((a, b) => String(a.row.time).localeCompare(String(b.row.time)));
-    const isToday = day === today;
-    const rows = classes.length
-      ? classes.map(({ row: r, idx }) => {
-          const meetUrl = (r.link || (r.room && /^https?:\/\//i.test(r.room) ? r.room : '')).trim();
-          return `
-          <div class="day-class" style="${meetUrl ? 'cursor:pointer' : ''}" ${meetUrl ? `onclick="window.open('${escAttr(meetUrl)}','_blank','noopener,noreferrer')"` : `onclick="editClass(${idx})"`} title="${meetUrl ? 'Click to open meeting link' : 'Click to edit class'}">
-            <div class="class-time">${esc(r.time)}</div>
-            <div class="class-info" style="flex:1;min-width:0">
-              <h4>${esc(r.subject || 'Unknown subject')} <span class="badge ${r.type === 'online' ? 'badge-blue' : 'badge-green'}">${esc(r.type || '')}</span></h4>
-              <p>${esc(r.course || '')}${r.course ? ' · ' : ''}${esc(r.room || 'TBA')} · ${esc(r.duration || 0)} min</p>
-              ${meetUrl ? `<div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--text-mid);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;margin-top:2px" title="${escAttr(meetUrl)}">Link: ${esc(meetUrl)}</div>` : ''}
-            </div>
-            <div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
-              ${meetUrl ? `<button class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.22rem 0.5rem;border:1px solid var(--border)" title="Copy Link to Clipboard">Copy Link</button>` : ''}
-              <button class="btn btn-outline btn-sm" onclick="editClass(${idx})" style="font-size:0.7rem;padding:0.22rem 0.5rem">Edit</button>
-            </div>
-          </div>`;
-        }).join('')
-      : '<p style="color:var(--text-light);font-size:0.78rem;padding:0.85rem 0.9rem">No classes.</p>';
-    html += `<div class="day-card"><div class="day-card-head ${isToday ? 'today' : ''}">${day}${isToday ? ' - Today' : ''}</div>${rows}</div>`;
-  });
+    return renderScheduleDayCard(day, today, classes, {
+      isTeacher: true,
+      allowEdit: true,
+      emptyHtml: '<p style="color:var(--text-light);font-size:0.78rem;padding:0.85rem 0.9rem">No classes.</p>',
+    });
+  }).join('');
   // Built as one string and assigned once. The old loop did `grid.innerHTML +=`
   // per day, which re-parses the entire grid on every iteration.
   grid.innerHTML = html;
@@ -7305,7 +7469,7 @@ function openRetryQuizModal(courseId, attemptNum, questions) {
   modal.style.display = 'flex';
 }
 
-/** Grades the AI quiz, saves the attempt to the student's quizScores, and renders the pass/fail result card with next-step buttons. */
+/** Grades the AI quiz, saves the attempt to the student's quizScores, removes the quiz modal immediately, and refreshes performance. */
 async function submitRetryQuiz(courseId, attemptNum, total) {
   const modal   = document.getElementById('retry-quiz-modal');
   const student = getActiveStudent();
@@ -7316,84 +7480,34 @@ async function submitRetryQuiz(courseId, attemptNum, total) {
     const sel = qEl.querySelector('.quiz-opt.selected');
     if (!sel) return;
     answered++;
-    const chosen = parseInt(sel.dataset.oi);
-    const ans    = parseInt(sel.dataset.ans);
-    qEl.querySelectorAll('.quiz-opt').forEach(o => {
-      o.style.pointerEvents = 'none';
-      if (parseInt(o.dataset.oi) === ans) o.classList.add('correct');
-      else if (parseInt(o.dataset.oi) === chosen) o.classList.add('wrong');
-    });
+    const chosen = parseInt(sel.dataset.oi, 10);
+    const ans    = parseInt(sel.dataset.ans, 10);
     if (chosen === ans) correct++;
   });
 
   if (answered < total) { showToast(`Please answer all ${total} questions before submitting.`); return; }
 
-  const pct       = Math.round(correct / total * 100);
-  const grade     = calcGradeFromThreshold(pct);
-  const passed    = pct >= 60;
-  const remaining = MAX_ATTEMPTS - attemptNum;
-
+  const pct = total > 0 ? Math.round(correct / total * 100) : 0;
   const submitBtn = document.getElementById('retry-submit-btn');
-  if (submitBtn) submitBtn.style.display = 'none';
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Saving...'; }
 
-  // Record this as a distinct AI-retry quiz entry (not tied to a specific topicId).
-    try {
-      const topicObj = (typeof _activeRetryTopics !== 'undefined' && _activeRetryTopics && _activeRetryTopics[0]) ? _activeRetryTopics[0] : null;
-      const topicTitle = topicObj ? topicObj.title : (COURSES[courseId]?.title + ' Review');
-      const topicId = topicObj ? topicObj.id : null;
-      const entry = await apiFetch(`/students/${student.id}/quiz-scores/ai-retry`, {
-        method: 'POST',
-        body: JSON.stringify({ courseId, topicId, topicTitle, score: correct, total, attemptNum }),
-      });
-      student.quizScores.push(entry);
-    } catch (err) {
-      showToast('Result shown but not saved: ' + err.message);
-    }
-  
+  try {
+    const topicObj = (typeof _activeRetryTopics !== 'undefined' && _activeRetryTopics && _activeRetryTopics[0]) ? _activeRetryTopics[0] : null;
+    const topicTitle = topicObj ? topicObj.title : (COURSES[courseId]?.title + ' Review');
+    const topicId = topicObj ? topicObj.id : null;
+    const entry = await apiFetch(`/students/${student.id}/quiz-scores/ai-retry`, {
+      method: 'POST',
+      body: JSON.stringify({ courseId, topicId, topicTitle, score: correct, total, attemptNum }),
+    });
+    student.quizScores.push(entry);
 
-  const resultEl = document.getElementById('retry-quiz-result');
-  if (resultEl) {
-    resultEl.style.cssText = `
-      margin-top:1rem;padding:1rem 1.25rem;border-radius:var(--radius);
-      background:${passed ? '#F0FDF4' : '#FEF2F2'};
-      border:1px solid ${passed ? '#BBF7D0' : '#FECACA'}`;
-    resultEl.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;
-                  margin-bottom:0.5rem">
-        <strong style="font-size:0.95rem;color:${passed ? '#166534' : '#991B1B'}">
-          ${passed ? 'Good work.' : 'Keep going.'}
-        </strong>
-        <span style="font-family:var(--font-mono);font-size:1.1rem;font-weight:700;
-                     color:${passed ? '#166534' : '#991B1B'}">
-          ${correct}/${total} · ${grade}
-        </span>
-      </div>
-      <div style="font-size:0.78rem;color:${passed ? '#15803D' : '#991B1B'};
-                  margin-bottom:0.85rem;line-height:1.5">
-        You scored ${pct}%.
-        ${passed
-          ? ' Your performance has improved. Keep practising to stay sharp.'
-          : remaining > 0
-            ? ` You have ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining. Review the notes and try again.`
-            : ' You have used all attempts. Please speak to your teacher for guidance.'}
-      </div>
-      <div style="display:flex;gap:0.65rem;flex-wrap:wrap">
-        <button class="btn btn-sm"
-          style="background:${passed ? '#16A34A' : '#DC2626'};color:#fff;border:none"
-          onclick="document.getElementById('retry-quiz-modal').style.display='none';renderPerformance()">
-          ${passed ? 'View Progress' : 'Close'}
-        </button>
-        ${!passed && remaining > 0 ? `
-          <button class="btn btn-outline btn-sm"
-            onclick="document.getElementById('retry-quiz-modal').style.display='none';openAIStudyPanel(${courseId})">
-            Study Again
-          </button>` : ''}
-        ${passed ? `
-          <button class="btn btn-ghost btn-sm"
-            onclick="document.getElementById('retry-quiz-modal').style.display='none'">
-            Close
-          </button>` : ''}
-      </div>`;
+    // Immediately remove quiz screen and show saved result
+    modal.style.display = 'none';
+    if (typeof renderPerformance === 'function') renderPerformance();
+    showToast(`Quiz submitted! Score saved: ${correct}/${total} (${pct}%).`);
+  } catch (err) {
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Quiz'; }
+    showToast('Failed to save quiz: ' + err.message);
   }
 }
 
@@ -8111,7 +8225,86 @@ async function startQuizRunner(quizId) {
 
   try {
     _activeRunnerQuiz = await apiFetch('/quizzes/' + quizId);
-    _runnerAnswers = new Array(_activeRunnerQuiz.questions.length).fill(null);
+
+    // If all 2 attempts are already used, display the recorded score summary
+    if (_activeRunnerQuiz.userAttempt && (_activeRunnerQuiz.userAttempt.attemptNum || 1) >= 2) {
+      const ua = _activeRunnerQuiz.userAttempt;
+      const uaPct = ua.total ? Math.round((ua.score / ua.total) * 100) : 0;
+      modal.innerHTML = `
+        <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:480px;padding:1.75rem;border:1px solid var(--border);box-shadow:var(--shadow-lg);text-align:center">
+          <span class="badge badge-ghost" style="margin-bottom:0.5rem">2 of 2 Attempts Completed</span>
+          <h3 style="font-size:1.1rem;color:var(--text-dark);margin-bottom:0.4rem">${esc(_activeRunnerQuiz.title)}</h3>
+          <div style="font-size:1.4rem;font-weight:700;font-family:var(--font-mono);color:var(--blue);margin-bottom:0.65rem">
+            ${esc(ua.score)} / ${esc(ua.total)} (${uaPct}%)
+          </div>
+          <p style="font-size:0.8rem;color:var(--text-mid);margin-bottom:1.25rem">Your latest attempt score has been permanently recorded.</p>
+          <button class="btn btn-primary btn-sm" onclick="closeQuizRunnerModal()">Close</button>
+        </div>`;
+      return;
+    }
+
+    const guard = getQuizAttemptState('quiz_' + quizId);
+    const qCount = guard.started ? 10 : (_activeRunnerQuiz.questions || []).length;
+    const timeStr = _activeRunnerQuiz.timeLimit ? `${_activeRunnerQuiz.timeLimit} mins` : 'Untimed';
+
+    modal.innerHTML = `
+      <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:520px;border:1px solid var(--border);box-shadow:var(--shadow-lg);overflow:hidden">
+        <div style="padding:1.2rem 1.4rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.07em">Ready to Start Quiz?</div>
+            <h3 style="font-size:1.05rem;color:var(--text-dark);margin-top:2px">${esc(_activeRunnerQuiz.title)}</h3>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="closeQuizRunnerModal()">Cancel</button>
+        </div>
+        <div style="padding:1.35rem 1.4rem">
+          <div style="display:flex;gap:0.75rem;margin-bottom:0.85rem;font-size:0.78rem;color:var(--text-mid);flex-wrap:wrap">
+            <span class="badge badge-blue">Attempt 1 of 2</span>
+            <span class="badge badge-ghost">${qCount} Questions</span>
+            <span class="badge badge-ghost">${esc(timeStr)}</span>
+          </div>
+          <p style="font-size:0.82rem;color:var(--text-mid);line-height:1.55;margin-bottom:0.85rem">
+            Are you ready to start? Once started, <strong>refreshing the page or closing the window will discard this quiz</strong> and generate a completely different set of questions when you reopen.
+          </p>
+          ${guard.started ? `<p style="font-size:0.78rem;color:var(--warning);font-weight:600;margin-bottom:0.85rem">Previous unfinished session detected — starting now will generate a brand-new set of questions.</p>` : ''}
+          <div style="display:flex;justify-content:flex-end;gap:0.5rem">
+            <button class="btn btn-ghost btn-sm" onclick="closeQuizRunnerModal()">Not Yet</button>
+            <button class="btn btn-primary btn-sm" onclick="beginCourseQuizAttempt1('${escAttr(quizId)}')">Start Quiz &rarr;</button>
+          </div>
+        </div>
+      </div>`;
+  } catch (err) {
+    modal.innerHTML = `<div style="background:var(--white);padding:2rem;border-radius:var(--radius-xl);text-align:center">
+      <div style="color:var(--danger);margin-bottom:1rem">${esc(err.message)}</div>
+      <button class="btn btn-primary btn-sm" onclick="closeQuizRunnerModal()">Close</button>
+    </div>`;
+  }
+}
+
+async function beginCourseQuizAttempt1(quizId) {
+  const modal = document.getElementById('quiz-runner-modal');
+  if (!modal || !_activeRunnerQuiz) return;
+
+  const guardKey = 'quiz_' + quizId;
+  const guard = getQuizAttemptState(guardKey);
+
+  try {
+    if (guard.started) {
+      modal.innerHTML = '<div style="background:var(--white);border-radius:var(--radius-xl);padding:2.5rem;text-align:center"><div class="spinner" style="margin:0 auto 1rem"></div><div style="font-weight:600;font-size:1rem;color:var(--text-dark)">Generating Fresh Quiz from Scratch...</div><p style="font-size:0.8rem;color:var(--text-mid);margin-top:0.25rem">Previous unfinished session detected. Loading completely new questions.</p></div>';
+      const data = await apiFetch('/quizzes/' + quizId + '/generate-ai-reattempt', {
+        method: 'POST',
+        body: JSON.stringify({ avoidQuestions: guard.seenQuestions }),
+      });
+      _activeRunnerQuiz = {
+        ..._activeRunnerQuiz,
+        questions: data.questions || [],
+        isAIRetry: false,
+        isRefreshedVariant: true,
+        attemptNum: 1,
+      };
+    }
+
+    markQuizAttemptStarted(guardKey, (_activeRunnerQuiz.questions || []).map(q => q.q));
+    _runnerAnswers = new Array((_activeRunnerQuiz.questions || []).length).fill(null);
 
     const timeLimitMins = Number(_activeRunnerQuiz.timeLimit || 0);
     _runnerSecondsLeft = timeLimitMins > 0 ? timeLimitMins * 60 : 0;
@@ -8208,14 +8401,15 @@ function selectRunnerAnswer(qIdx, optIdx) {
 async function submitQuizRunner(isAuto = false) {
   if (_runnerTimerInterval) clearInterval(_runnerTimerInterval);
   const btn = document.getElementById('runner-submit-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Grading...'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
 
   try {
     const payload = {
       answers: _runnerAnswers,
       isAIRetry: !!_activeRunnerQuiz.isAIRetry,
+      isRefreshedVariant: !!_activeRunnerQuiz.isRefreshedVariant,
     };
-    if (_activeRunnerQuiz.isAIRetry && Array.isArray(_activeRunnerQuiz.questions)) {
+    if ((_activeRunnerQuiz.isAIRetry || _activeRunnerQuiz.isRefreshedVariant) && Array.isArray(_activeRunnerQuiz.questions)) {
       payload.questions = _activeRunnerQuiz.questions;
     }
 
@@ -8224,11 +8418,39 @@ async function submitQuizRunner(isAuto = false) {
       body: JSON.stringify(payload),
     });
 
-    renderQuizRunnerResult(res);
+    clearQuizAttemptStarted('quiz_' + _activeRunnerQuiz._id, true);
+
+    const student = getActiveStudent();
+    if (student) {
+      student.quizScores = student.quizScores || [];
+      const qid = 'quiz-' + _activeRunnerQuiz._id;
+      const idx = student.quizScores.findIndex(s => s.topicId === qid || s.id === qid);
+      const updatedScore = {
+        id: qid,
+        topicId: qid,
+        topic: _activeRunnerQuiz.title,
+        courseId: _activeRunnerQuiz.courseId,
+        score: res.score,
+        total: res.total,
+        latestScore: res.score,
+        attemptNum: res.attemptNum || 1,
+        isAIRetry: !!_activeRunnerQuiz.isAIRetry,
+        date: new Date().toISOString().slice(0, 10),
+      };
+      if (idx !== -1) student.quizScores[idx] = updatedScore;
+      else student.quizScores.push(updatedScore);
+    }
+
+    // Immediately remove the quiz screen and refresh UI with the saved result
+    closeQuizRunnerModal();
+    showToast(`Quiz submitted! Score saved: ${res.score}/${res.total} (${res.percentage || 0}%).`);
+
     try {
       const freshUser = await apiFetch('/auth/me');
       if (freshUser) saveSession(getToken(), freshUser);
     } catch (e) {}
+
+    if (typeof runPageInitializers === 'function') runPageInitializers();
   } catch (err) {
     showToast(err.message || 'Failed to submit quiz.');
     if (btn) { btn.disabled = false; btn.textContent = 'Submit Answers →'; }
