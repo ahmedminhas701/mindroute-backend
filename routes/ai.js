@@ -25,11 +25,17 @@ async function callGemini(systemPrompt, userMessage, maxTokens = 1200) {
   }
   const candidateModels = [...new Set([
     process.env.GEMINI_MODEL,
+    'gemini-flash-lite-latest',
+    'gemini-3.1-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
     'gemini-flash-latest'
   ].filter(Boolean))];
 
   const fullPrompt = systemPrompt ? `${systemPrompt}\n\nTask:\n${userMessage}` : userMessage;
+  let lastDetail = '';
 
   for (const model of candidateModels) {
     try {
@@ -44,20 +50,23 @@ async function callGemini(systemPrompt, userMessage, maxTokens = 1200) {
             maxOutputTokens: maxTokens
           }
         }),
-        signal: AbortSignal.timeout(45000)
+        signal: AbortSignal.timeout(20000)
       });
       if (response.ok) {
         const data = await response.json();
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (text) return text;
+        lastDetail = `${model}: empty response`;
       } else {
+        lastDetail = `${model} HTTP ${response.status}`;
         console.warn(`Gemini model ${model} HTTP ${response.status}`);
       }
     } catch (err) {
+      lastDetail = `${model}: ${err.message}`;
       console.warn(`Gemini call (${model}) error:`, err.message);
     }
   }
-  throw new Error('All Gemini models failed');
+  throw new Error('All Gemini models failed' + (lastDetail ? ` (${lastDetail})` : ''));
 }
 
 async function callGrok(systemPrompt, userMessage, maxTokens = 1200) {
@@ -118,11 +127,13 @@ async function callClaude(systemPrompt, userMessage, maxTokens) {
 }
 
 async function callAI(systemPrompt, userMessage, maxTokens) {
+  let lastProviderErr = null;
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
   if (geminiKey && !geminiKey.includes('your-real')) {
     try {
       return await callGemini(systemPrompt, userMessage, maxTokens);
     } catch (err) {
+      lastProviderErr = err;
       console.warn('Gemini API call failed, falling back:', err.message);
     }
   }
@@ -131,6 +142,7 @@ async function callAI(systemPrompt, userMessage, maxTokens) {
     try {
       return await callGrok(systemPrompt, userMessage, maxTokens);
     } catch (err) {
+      lastProviderErr = err;
       console.warn('Grok API call failed, falling back:', err.message);
     }
   }
@@ -138,9 +150,11 @@ async function callAI(systemPrompt, userMessage, maxTokens) {
     try {
       return await callClaude(systemPrompt, userMessage, maxTokens);
     } catch (err) {
+      lastProviderErr = err;
       console.warn('Anthropic API call failed, falling back:', err.message);
     }
   }
+  if (lastProviderErr) throw lastProviderErr;
   const e = new Error('no key');
   e.code = 'NO_KEY';
   throw e;
@@ -154,7 +168,7 @@ router.get('/status', async (req, res) => {
   const openaiKey = (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || '').replace(/['"]/g, '').trim();
 
   const configured = [];
-  if (geminiKey && !geminiKey.includes('your-real')) configured.push({ provider: 'Google AI Studio (Gemini)', model: process.env.GEMINI_MODEL || 'gemini-3.5-flash' });
+  if (geminiKey && !geminiKey.includes('your-real')) configured.push({ provider: 'Google AI Studio (Gemini)', model: process.env.GEMINI_MODEL || 'gemini-flash-lite-latest' });
   if (grokKey && !grokKey.includes('your-real')) configured.push({ provider: 'xAI (Grok)', model: process.env.GROK_MODEL || 'grok-beta' });
   if (claudeKey && !claudeKey.includes('your-real')) configured.push({ provider: 'Anthropic (Claude)', model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514' });
   if (openaiKey && !openaiKey.includes('your-real')) configured.push({ provider: 'OpenAI', model: 'gpt-4o-mini' });
