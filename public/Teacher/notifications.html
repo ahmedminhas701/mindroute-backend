@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <style>html,body{background:#f7f8fa!important}</style>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
   <title>Notifications - Teacher | Mind Route</title>
@@ -9,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="../css/styles.css">
+  <link rel="stylesheet" href="../css/editorial.css">
   <style>
     .notif-page-item {
       display:flex;align-items:flex-start;gap:0.85rem;
@@ -142,15 +141,15 @@
 <script src="../js/app.js"></script>
 <script>
   const typeColors = {
-    upload:     '#1B5FAD',
-    due:        '#C47C08',
-    live:       '#0E8A5F',
-    change:     '#0F1E3C',
-    overdue:    '#DC2626',
-    schedule:   '#0E8A5F',
-    quiz:       '#C47C08',
-    assignment: '#1B5FAD',
-    system:     '#1B5FAD',
+    upload:     '#7A2021',
+    due:        '#7A2021',
+    live:       '#111111',
+    change:     '#4D463E',
+    overdue:    '#7A2021',
+    schedule:   '#111111',
+    quiz:       '#7A2021',
+    assignment: '#7A2021',
+    system:     '#7A2021',
   };
 
   const typeLabels = {
@@ -198,12 +197,12 @@
       return `
         <a href="${targetUrl}" class="notif-page-item ${n.read ? '' : 'unread'}"
            onclick="handleNotificationClick(event, '${n._id || n.id}', '${targetUrl}')">
-          <div class="notif-type-dot" style="background:${typeColors[n.type] || '#1B5FAD'}"></div>
+          <div class="notif-type-dot" style="background:${typeColors[n.type] || '#7A2021'}"></div>
           <div style="flex:1;min-width:0">
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
               <span style="font-size:0.62rem;font-weight:600;text-transform:uppercase;
                            letter-spacing:0.06em;font-family:var(--font-mono);
-                           color:${typeColors[n.type] || '#1B5FAD'}">
+                           color:${typeColors[n.type] || '#7A2021'}">
                 ${typeLabels[n.type] || n.type}
               </span>
               <span class="notif-page-time">${n.time || (n.createdAt ? timeAgo(n.createdAt) : '')}</span>

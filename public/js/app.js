@@ -1196,7 +1196,7 @@ function openChangePasswordModal() {
   if (!m) {
     m = document.createElement('div');
     m.id = 'change-pw-modal';
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:2000;backdrop-filter:blur(3px);padding:1rem';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:2000;padding:1rem';
     document.body.appendChild(m);
   }
   m.innerHTML = `
@@ -1417,7 +1417,7 @@ function showCredentials({ title, name, email, password }) {
   if (!m) {
     m = document.createElement('div');
     m.id = 'credentials-modal';
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:2000;backdrop-filter:blur(3px);padding:1rem';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:2000;padding:1rem';
     document.body.appendChild(m);
   }
   const loginUrl = location.origin + '/login.html';
@@ -1574,12 +1574,11 @@ function renderStudentDashboard() {
         if (!c) return;
         const pct = studentProgressScore(s, id);
         cl.innerHTML += `<div class="course-row">
-          <div class="cr-icon" style="background:${c.colorLight};color:${c.color};
-               font-family:var(--font-mono);font-weight:700;font-size:0.85rem">${c.icon}</div>
           <div class="cr-info">
-            <h4>${esc(c.title)}</h4>
+            <span class="ed-kicker">${esc(c.subject || 'Course')}</span>
+            <h4 style="margin-top:3px">${esc(c.title)}</h4>
             <div class="progress-track">
-              <div class="progress-fill" style="width:${pct}%;background:${c.color}"></div>
+              <div class="progress-fill ${pct < 60 ? 'red' : ''}" style="width:${pct}%"></div>
             </div>
             <small>${pct}% complete</small>
           </div>
@@ -1711,7 +1710,7 @@ function openScheduleCardLink(cardEl, ev) {
 
 /** Renders one `.day-class` schedule row consistently for both Teacher and Student panels. */
 function renderScheduleClassRow(r, opts = {}) {
-  const { isTeacher = false, allowEdit = false, idx = null, compact = false } = opts;
+  const { allowEdit = false, idx = null, compact = false } = opts;
   const meetUrl = getScheduleMeetUrl(r);
   const canEdit = allowEdit && idx !== null && idx !== undefined;
   const isClickable = !!meetUrl || canEdit;
@@ -1724,29 +1723,29 @@ function renderScheduleClassRow(r, opts = {}) {
   const badgeClass = r.type === 'physical' ? 'badge-green' : 'badge-blue';
   const badgeLabel = r.type === 'physical' ? 'Physical' : 'Online';
   const roomText = r.room || (r.type === 'online' ? 'Online Class' : 'TBA');
-  const coursePrefix = isTeacher && r.course ? `${esc(r.course)} &bull; ` : '';
+  const coursePrefix = r.course && r.course !== r.subject ? `${esc(r.course)} &middot; ` : '';
 
   const linkHtml = meetUrl
-    ? `<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="class-meet-link" onclick="event.stopPropagation()" title="${escAttr(meetUrl)}">🔗 ${esc(meetUrl)}</a>`
+    ? `<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" class="class-meet-link" onclick="event.stopPropagation()" title="${escAttr(meetUrl)}">${esc(meetUrl)}</a>`
     : '';
 
   const actions = [];
   if (meetUrl) {
-    actions.push(`<button type="button" class="btn btn-ghost btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" style="font-size:0.7rem;padding:0.25rem 0.5rem;border:1px solid var(--border)" title="Copy Link to Clipboard">${compact ? '📋 Copy' : '📋 Copy Link'}</button>`);
-    actions.push(`<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="btn ${compact ? 'btn-outline' : 'btn-primary'} btn-sm" style="font-size:0.75rem;padding:0.25rem 0.6rem">${compact ? 'Join &rarr;' : 'Join Online &rarr;'}</a>`);
-  }
-  if (canEdit) {
-    actions.push(`<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();editClass(${idx})" style="font-size:0.7rem;padding:0.22rem 0.5rem">Edit</button>`);
+    actions.push(`<a href="${escAttr(meetUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="btn ${compact ? 'btn-outline' : 'btn-primary'} btn-sm">${compact ? 'Join &rarr;' : 'Join Online &rarr;'}</a>`);
+    actions.push(`<button type="button" class="btn btn-outline btn-sm" onclick="copyScheduleMeetingLink('${escAttr(meetUrl)}', event)" title="Copy link to clipboard">${compact ? 'Copy' : 'Copy Link'}</button>`);
   }
 
   return `<div class="day-class${isClickable ? ' clickable' : ''}"${meetUrl ? ` data-meet-url="${escAttr(meetUrl)}"` : ''}${rowOnclick ? ` onclick="${rowOnclick}"` : ''}${rowTitle ? ` title="${rowTitle}"` : ''}>
     <div class="class-time">${esc(r.time)}</div>
-    <div class="class-info" style="flex:1;min-width:0">
-      <h4>${esc(r.subject || 'Unknown subject')} <span class="badge ${badgeClass}">${badgeLabel}</span></h4>
-      <p>${coursePrefix}${esc(roomText)} &bull; ${esc(r.duration || 60)} min</p>
+    <div class="class-info">
+      <div class="class-info-head">
+        <h4>${esc(r.subject || 'Unknown subject')} <span class="badge ${badgeClass}" style="margin-left:4px">${badgeLabel}</span></h4>
+        ${canEdit ? `<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();editClass(${idx})" style="flex-shrink:0">Edit</button>` : ''}
+      </div>
+      <p>${coursePrefix}${esc(roomText)} &middot; ${esc(r.duration || 60)} min</p>
       ${linkHtml}
+      ${actions.length ? `<div class="class-actions" onclick="event.stopPropagation()">${actions.join('')}</div>` : ''}
     </div>
-    ${actions.length ? `<div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">${actions.join('')}</div>` : ''}
   </div>`;
 }
 
@@ -1830,17 +1829,22 @@ function renderCoursesList(coursesToRender = null) {
     container.innerHTML += `
       <div class="course-card">
         <div class="cc-header">
-          <div class="cc-icon-row">
-            <div class="cc-icon" style="background:${escAttr(c.colorLight)};color:${escAttr(c.color)};font-family:var(--font-mono);font-weight:700">${esc(c.icon)}</div>
-            <span class="badge" style="background:${escAttr(c.colorLight)};color:${escAttr(c.color)}">${esc(c.subject)}</span>
-          </div>
-          <h3 style="font-size:0.95rem;font-weight:600;color:var(--text-dark);margin-bottom:0.25rem">${esc(c.title)}</h3>
-          <p style="font-size:0.8rem;color:var(--text-mid)">${esc(c.description)}</p>
+          <span class="ed-kicker">${esc(c.subject)}</span>
+          <h3 style="font-size:1.22rem;font-weight:500;color:var(--text-dark);margin:0.3rem 0 0.5rem">${esc(c.title)}</h3>
+          <p style="font-size:0.83rem;color:var(--text-mid);line-height:1.6">${esc(c.description)}</p>
         </div>
         <div class="cc-body">
-          <div class="cc-meta"><span>${c.weeks.length} weeks</span><span>${total} topics</span><span>${done} done</span><span>${esc(teacherLabel(c.teacher))}</span></div>
-          <div class="progress-track" style="margin-bottom:4px"><div class="progress-fill" style="width:${pct}%;background:${escAttr(c.color)}"></div></div>
-          <small style="color:var(--text-light);font-size:0.72rem;font-family:var(--font-mono)">${pct}% complete</small>
+          <div class="ed-rule-top" style="margin-top:0.4rem;padding-top:0.85rem">
+            <div class="ed-plain-list" style="margin-bottom:0.85rem">
+              ${c.weeks.length} weeks &middot; ${total} topics &middot; ${done} completed
+              <div style="margin-top:2px;color:var(--text-light);font-size:0.78rem">Instructor: ${esc(teacherLabel(c.teacher))}</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:0.78rem;margin-bottom:0.45rem">
+              <span style="color:var(--text-light)">Course completion</span>
+              <span style="font-family:var(--font-mono);color:var(--text-dark);font-weight:500">${pct}%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill ${pct < 60 && done > 0 ? 'red' : ''}" style="width:${pct}%"></div></div>
+          </div>
         </div>
         <div class="cc-footer">
           ${total
@@ -1863,7 +1867,7 @@ function openAttendanceModal(courseId) {
   if (!m) {
     m = document.createElement('div');
     m.id = 'attendance-modal';
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:450;backdrop-filter:blur(2px);padding:1rem';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:450;padding:1rem';
     document.body.appendChild(m);
   }
   m.innerHTML = `
@@ -1969,6 +1973,8 @@ function renderCourseDetail() {
   if (pTxt) pTxt.textContent = pct + '% complete';
 
   const container = document.getElementById('curriculum-container');
+  if (!container) return;
+  container.innerHTML = '';
   let firstTopic = null;
 
   course.weeks.forEach((week, wi) => {
@@ -2190,21 +2196,21 @@ function buildPanel(c, topic, course) {
       const hasMarks = rec.marks !== null && rec.marks !== undefined && rec.totalMarks;
       const pct = approved && hasMarks ? Math.round(rec.marks / rec.totalMarks * 100) : null;
       return `
-        <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:var(--radius);padding:0.85rem 1rem;margin-bottom:0.85rem">
-          <div style="font-weight:600;font-size:0.82rem;color:#166534;margin-bottom:2px">Submitted on ${esc(fmtDate(rec.submittedOn))}</div>
-          <div style="font-size:0.75rem;color:#15803D">
+        <div style="background:var(--bg-panel);border:1px solid var(--border-dark);border-radius:var(--radius);padding:0.9rem 1rem;margin-bottom:0.85rem">
+          <div style="font-weight:600;font-size:0.83rem;color:var(--text-dark);margin-bottom:3px">Submitted on ${esc(fmtDate(rec.submittedOn))}</div>
+          <div style="font-size:0.78rem;color:var(--text-mid)">
             ${approved
-              ? `Grade: <strong style="font-family:var(--font-mono)">${esc(rec.grade || '-')}</strong> - ${esc(rec.marks)}/${esc(rec.totalMarks)} marks`
-              : 'Submitted - awaiting teacher review'}
+              ? `Grade: <strong style="font-family:var(--font-mono);color:var(--text-dark)">${esc(rec.grade || '-')}</strong> &middot; ${esc(rec.marks)}/${esc(rec.totalMarks)} marks`
+              : 'Submitted &mdash; awaiting teacher review'}
           </div>
           ${approved && rec.feedback
-            ? `<div style="margin-top:0.5rem;padding-top:0.5rem;border-top:1px solid #BBF7D0;font-size:0.78rem;color:#166534"><strong>Feedback:</strong> ${esc(rec.feedback)}</div>` : ''}
+            ? `<div style="margin-top:0.55rem;padding-top:0.55rem;border-top:1px solid var(--border);font-size:0.8rem;color:var(--text-dark)"><strong>Feedback:</strong> ${esc(rec.feedback)}</div>` : ''}
         </div>
         ${pct !== null ? `
           <div class="progress-track" style="margin-bottom:6px">
-            <div class="progress-fill ${pct >= 70 ? 'green' : pct >= 50 ? 'orange' : 'red'}" style="width:${pct}%"></div>
+            <div class="progress-fill ${pct < 60 ? 'red' : ''}" style="width:${pct}%"></div>
           </div>
-          <div style="font-size:0.72rem;color:var(--text-light);font-family:var(--font-mono)">${pct}% - ${esc(rec.grade || 'Pending')}</div>` : ''}`;
+          <div style="font-size:0.74rem;color:var(--text-light);font-family:var(--font-mono)">${pct}% &middot; ${esc(rec.grade || 'Pending')}</div>` : ''}`;
     }
 
     const topicSafe = topic.id.replace(/[^a-z0-9]/gi, '_');
@@ -2582,7 +2588,7 @@ async function openTopicStudyModal(courseId, initialTopicId) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'quiz-study-modal';
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(3px);padding:1rem';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem';
     document.body.appendChild(modal);
   }
   modal.style.display = 'flex';
@@ -2604,7 +2610,7 @@ async function openTopicStudyModal(courseId, initialTopicId) {
           <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">&#215;</button>
         </div>
 
-        <div style="padding:0.85rem 1.5rem;background:#F8FAFC;border-bottom:1px solid var(--border)">
+        <div style="padding:0.85rem 1.5rem;background:var(--bg-panel);border-bottom:1px solid var(--border)">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.45rem">
             <span style="font-size:0.75rem;font-weight:600;color:var(--text-mid);text-transform:uppercase;letter-spacing:0.05em">Select Topics for Notes:</span>
             <div style="display:flex;gap:0.4rem">
@@ -2651,7 +2657,7 @@ async function openTopicStudyModal(courseId, initialTopicId) {
       if (count > 1) {
         btnWrap.innerHTML = `
           <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">Close</button>
-          <span style="font-size:0.75rem;color:var(--text-mid);align-self:center;background:#F1F5F9;padding:0.25rem 0.55rem;border-radius:4px">
+          <span style="font-size:0.75rem;color:var(--text-mid);align-self:center;background:var(--bg-panel);padding:0.25rem 0.6rem;border-radius:var(--radius)">
             Multiple topics: Notes only (select 1 topic for re-attempt)
           </span>`;
         return;
@@ -2819,7 +2825,7 @@ async function openTopicStudyModal(courseId, initialTopicId) {
         <div style="margin-bottom:${idx < notesList.length - 1 ? '1.5rem' : '0'};padding-bottom:${idx < notesList.length - 1 ? '1.25rem' : '0'};border-bottom:${idx < notesList.length - 1 ? '1px solid var(--border)' : 'none'}">
           <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.06em">Topic ${n.topicNum ? n.topicNum + ' &bull; ' : ''}${esc(n.subject || '')}</div>
           <h4 style="font-size:1.05rem;color:var(--text-dark);margin:2px 0 0.6rem 0">${esc(n.topic)}</h4>
-          <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:var(--radius);padding:0.9rem;margin-bottom:0.9rem;font-size:0.83rem;color:var(--text-dark);line-height:1.55">
+          <div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);padding:0.9rem;margin-bottom:0.9rem;font-size:0.83rem;color:var(--text-dark);line-height:1.55">
             ${esc(n.overview || '')}
           </div>
           <div style="font-weight:700;font-size:0.8rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.4rem">
@@ -2954,7 +2960,7 @@ async function openQuizStudyModal(quizId) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'quiz-study-modal';
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(3px);padding:1rem';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem';
     document.body.appendChild(modal);
   }
   modal.innerHTML = '<div style="background:var(--white);border-radius:var(--radius-xl);padding:2rem;text-align:center"><div class="spinner" style="margin:0 auto 1rem"></div><div style="font-size:0.9rem;font-weight:600;color:var(--text-dark)">Loading AI Study Guide...</div></div>';
@@ -2985,7 +2991,7 @@ function renderStudyGuideModalContent(modal, notes, onStartQuiz) {
         <button class="btn btn-ghost btn-sm" onclick="this.closest('#quiz-study-modal').style.display='none'">&#215;</button>
       </div>
       <div style="padding:1.35rem 1.5rem;overflow-y:auto;flex:1;line-height:1.6">
-        <div style="background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius);padding:1rem;margin-bottom:1rem;font-size:0.83rem;color:var(--text-dark)">
+        <div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;margin-bottom:1rem;font-size:0.83rem;color:var(--text-dark)">
           ${esc(notes.overview || '')}
         </div>
         <div style="font-weight:700;font-size:0.82rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dark);margin-bottom:0.5rem">
@@ -3024,7 +3030,7 @@ async function startAIReattemptRunner(quizId) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'quiz-runner-modal';
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;z-index:500;backdrop-filter:blur(3px);padding:1rem';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:500;padding:1rem';
     document.body.appendChild(modal);
   }
   modal.innerHTML = '<div style="background:var(--white);border-radius:var(--radius-xl);padding:2.5rem;text-align:center"><div class="spinner" style="margin:0 auto 1rem"></div><div style="font-weight:600;font-size:1rem;color:var(--text-dark)">Generating 10 AI Questions for Attempt 2...</div><p style="font-size:0.8rem;color:var(--text-mid);margin-top:0.25rem">Ensuring non-duplicate questions tailored to this topic.</p></div>';
@@ -3083,11 +3089,12 @@ function renderSchedule() {
   if (!container) return;
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  container.innerHTML = days.map(day => {
+  const cards = days.map(day => {
     const classes = TEACHER_SCHEDULE.filter(r => r.day === day).sort((a, b) => String(a.time).localeCompare(String(b.time)));
     if (!classes.length) return '';
     return renderScheduleDayCard(day, today, classes, { isTeacher: false, allowEdit: false });
   }).join('');
+  container.innerHTML = cards || '<p style="color:var(--text-light);font-size:0.85rem">No classes scheduled yet.</p>';
 }
 
 /** Every assignment in the student's courses, with their submission (if any). */
@@ -3145,8 +3152,8 @@ function renderAttendance() {
         <td style="color:${hasClasses ? 'var(--danger)' : 'var(--text-mid)'};font-weight:600;font-family:var(--font-mono)">${esc(missed)}</td>
         <td style="font-family:var(--font-mono)">${esc(total)}</td>
         <td><div style="display:flex;align-items:center;gap:8px">
-          <div class="progress-track" style="width:70px;background:#e2e8f0;height:7px;border-radius:4px;overflow:hidden">
-            <div class="progress-fill" style="width:${hasClasses ? pct : 0}%;height:100%;background:${color}"></div>
+          <div class="progress-track" style="width:70px;background:var(--bg-soft);height:4px;overflow:hidden">
+            <div class="progress-fill" style="width:${hasClasses ? pct : 0}%;height:100%;background:${pct < 75 && hasClasses ? 'var(--blue)' : 'var(--navy)'}"></div>
           </div>
           <strong style="color:${color};font-family:var(--font-mono);font-size:0.8rem">${pctDisplay}</strong>
         </div></td>
@@ -3231,7 +3238,7 @@ function renderPerformance() {
 
     const progress = studentProgressScore(student, courseId);
     const grade    = calcGradeFromThreshold(progress);
-    const oColor   = progress >= 75 ? 'var(--success)' : progress >= 60 ? 'var(--warning)' : 'var(--danger)';
+    const oColor   = progress < 60 ? 'var(--blue)' : 'var(--text-dark)';
 
     const courseTopicIds = new Set(allTopics(courseId).map(t => t.id));
     const quizzes   = (student.quizScores || []).filter(q => q.courseId === courseId || courseTopicIds.has(q.topicId));
@@ -3253,62 +3260,54 @@ function renderPerformance() {
     container.innerHTML += `
       <div class="perf-subject-card">
         <div class="perf-header">
-          <div class="perf-icon"
-            style="background:${course.colorLight};color:${course.color};
-                   font-family:var(--font-mono);font-weight:700">${course.icon}</div>
-          <div style="flex:1">
-            <div style="font-size:0.68rem;text-transform:uppercase;letter-spacing:.08em;
-                        color:var(--text-light);font-weight:600">${esc(course.subject)}</div>
+          <div style="flex:1;min-width:0">
+            <span class="ed-kicker ${needsReview ? 'accent' : ''}">${esc(course.subject)}${needsReview ? ' &mdash; Low standing' : ''}</span>
+            <h3 style="font-size:1.25rem;font-weight:500;color:var(--text-dark);margin:0.35rem 0 0.85rem">${esc(course.title)}</h3>
             <div class="perf-score" style="color:${oColor}">${progress}<span>%</span></div>
-            <div class="perf-label">Overall Score</div>
+            <div class="perf-label">Overall score</div>
           </div>
-          <div style="text-align:center">
-            <div style="font-size:1.5rem;font-weight:700;color:${oColor};
-                        font-family:var(--font-mono)">${grade}</div>
-            <div style="font-size:0.65rem;color:var(--text-light)">Grade</div>
+          <div style="text-align:right;flex-shrink:0">
+            <div style="font-family:var(--font-display);font-size:2rem;font-weight:500;color:${oColor};line-height:1">${grade}</div>
+            <div class="perf-label">Grade</div>
           </div>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:9px">
+        <div style="display:flex;flex-direction:column;gap:14px">
           <div>
-            <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px">
+            <div style="display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:6px;color:var(--text-mid)">
               <span>Quiz Average</span>
-              <strong style="font-family:var(--font-mono)">${quizPct}%</strong>
+              <span style="font-family:var(--font-mono);color:${quizPct < 60 && quizzes.length ? 'var(--blue)' : 'var(--text-dark)'};font-weight:500">${quizPct}%</span>
             </div>
             <div class="progress-track">
-              <div class="progress-fill ${quizPct >= 70 ? 'green' : quizPct >= 50 ? 'orange' : 'red'}"
-                style="width:${quizPct}%"></div>
+              <div class="progress-fill ${quizPct < 60 && quizzes.length ? 'red' : ''}" style="width:${quizPct}%"></div>
             </div>
           </div>
           ${assignTotal ? `<div>
-            <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px">
+            <div style="display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:6px;color:var(--text-mid)">
               <span>Assignments</span>
-              <strong style="font-family:var(--font-mono)">${assignPct}%</strong>
+              <span style="font-family:var(--font-mono);color:${assignPct < 60 ? 'var(--blue)' : 'var(--text-dark)'};font-weight:500">${assignPct}%</span>
             </div>
             <div class="progress-track">
-              <div class="progress-fill ${assignPct >= 70 ? 'green' : assignPct >= 50 ? 'orange' : 'red'}"
-                style="width:${assignPct}%"></div>
+              <div class="progress-fill ${assignPct < 60 ? 'red' : ''}" style="width:${assignPct}%"></div>
             </div>
           </div>` : ''}
           ${attPct ? `<div>
-            <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px">
+            <div style="display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:6px;color:var(--text-mid)">
               <span>Attendance</span>
-              <strong style="font-family:var(--font-mono)">${attPct}%</strong>
+              <span style="font-family:var(--font-mono);color:${attPct < 75 ? 'var(--blue)' : 'var(--text-dark)'};font-weight:500">${attPct}%</span>
             </div>
             <div class="progress-track">
-              <div class="progress-fill ${attPct >= 85 ? 'green' : attPct >= 75 ? 'orange' : 'red'}"
-                style="width:${attPct}%"></div>
+              <div class="progress-fill ${attPct < 75 ? 'red' : ''}" style="width:${attPct}%"></div>
             </div>
           </div>` : ''}
         </div>
 
         ${quizzes.length ? `
-        <div style="margin-top:0.9rem;border-top:1px solid var(--border);padding-top:0.75rem">
-          <div style="font-size:0.65rem;text-transform:uppercase;letter-spacing:.07em;
-                      color:var(--text-light);margin-bottom:0.4rem">Quiz History</div>
+        <div class="ed-rule-top" style="margin-top:1.35rem">
+          <div class="ed-kicker" style="margin-bottom:0.6rem">Quiz History</div>
           ${quizzes.map(q => {
             const pct = q.total ? Math.round(q.score / q.total * 100) : 0;
-            const ok = pct >= 70;
+            const ok = pct >= 60;
             const rawTopic = q.topic || '';
             let cleanTopic = rawTopic.startsWith('AI Practice - ')
               ? (q.topicId ? (findTopicById(q.topicId)?.title || rawTopic.replace('AI Practice - ', '')) : rawTopic.replace('AI Practice - ', ''))
@@ -3317,50 +3316,36 @@ function renderPerformance() {
               const matchedTopic = q.topicId ? findTopicById(q.topicId) : allTopics(courseId)[0];
               cleanTopic = matchedTopic ? matchedTopic.title : 'Review Quiz';
             }
-            const targetTopicId = q.topicId || '';
             return `
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;
-                        padding:6px 0;border-bottom:1px dashed var(--border)">
-              <div style="display:flex;align-items:center;gap:8px">
-                <span style="font-family:var(--font-body);color:var(--text-dark);font-weight:500">${esc(cleanTopic)}</span>
-                <span class="badge ${q.attemptNum > 1 ? 'badge-blue' : 'badge-ghost'}" style="font-size:0.65rem;padding:0.12rem 0.45rem">Attempt ${q.attemptNum || 1}</span>
-              </div>
-              <strong style="font-family:var(--font-mono);font-size:0.82rem;color:${ok ? 'var(--success)' : 'var(--danger)'}">
-                ${q.score}/${q.total} (${pct}%)
-              </strong>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:0.82rem;
+                        padding:7px 0;border-bottom:1px solid var(--border);gap:12px">
+              <span style="color:var(--text-dark);min-width:0">${esc(cleanTopic)} <span style="color:var(--text-light);font-size:0.74rem">(Attempt ${q.attemptNum || 1})</span></span>
+              <span style="font-family:var(--font-mono);font-size:0.8rem;white-space:nowrap;color:${ok ? 'var(--text-dark)' : 'var(--blue)'};font-weight:500">
+                ${q.score}/${q.total} &middot; ${pct}%
+              </span>
             </div>`;
           }).join('')}
         </div>` : ''}
 
         ${needsReview ? `
-        <div style="margin-top:1rem;padding:0.85rem;background:#FEF3C7;
-                    border:1px solid #FDE68A;border-radius:var(--radius)">
-          <div style="font-size:0.78rem;font-weight:600;color:#92400E;margin-bottom:6px">
-            Your score is below 60% in this subject.
+        <div class="ed-review-note">
+          <div class="ed-review-marker">Below 60% &mdash; Recommended Review</div>
+          <div class="ed-review-desc">
+            Review core topics with the study assistant before re-attempting the quiz with a fresh set of questions.
           </div>
-          <div style="font-size:0.75rem;color:#78350F;margin-bottom:0.65rem;line-height:1.5">
-            You can use the study assistant to review the material, then re-attempt the quizzes.
-            Each attempt generates a fresh set of questions.
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button class="btn btn-primary btn-sm" onclick="openAIStudyPanel(${courseId})">
+              Study with AI Assistant
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="openRetryQuiz(${courseId})">
+              Re-attempt Quizzes
+            </button>
           </div>
-          <button class="btn btn-sm"
-            style="background:#D97706;color:#fff;border:none;margin-right:6px"
-            onclick="openAIStudyPanel(${courseId})">
-            Study with AI Assistant
-          </button>
-          <button class="btn btn-outline btn-sm"
-            onclick="openRetryQuiz(${courseId})">
-            Re-attempt Quizzes
-          </button>
         </div>` : ''}
 
         ${!hasActivity ? `
-        <div style="margin-top:1rem;padding:0.85rem;background:var(--bg);
-                    border:1px solid var(--border);border-radius:var(--radius)">
-          <div style="font-size:0.78rem;color:var(--text-mid)">
-            You haven't started this course yet. Performance stats and the AI
-            study assistant will appear here once you complete a quiz or
-            assignment.
-          </div>
+        <div class="ed-rule-top" style="font-size:0.8rem;color:var(--text-light);line-height:1.55">
+          No completed quizzes or assignments yet. Performance statistics will appear once coursework begins.
         </div>` : ''}
       </div>`;
   });
@@ -3400,7 +3385,7 @@ function renderPerformance() {
 /** Renders the teacher home dashboard: stat cards, course list, pending-grading queue, today's classes, and recent activity table. */
 function renderTeacherDashboard() {
   const courseIds = getTeacherCourseIds();
-  const myCourses = coursesToRender || courseIds.map(id => COURSES[id]).filter(Boolean);
+  const myCourses = courseIds.map(id => COURSES[id]).filter(Boolean);
   const me = getActiveTeacher();
   setText('t-welcome', me ? 'Welcome, ' + firstName(me.name) : 'Welcome');
   setText('t-subject-label', myCourses.length
@@ -3408,7 +3393,7 @@ function renderTeacherDashboard() {
     : 'No courses have been assigned to you yet.');
 
   const pendingGrades = STUDENTS_DB.flatMap(s =>
-    s.assignments.filter(a => courseIds.includes(a.courseId) && a.submitted && !a.approved)
+    (s.assignments || []).filter(a => courseIds.includes(a.courseId) && a.submitted && !a.approved)
   ).length;
 
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
@@ -3423,7 +3408,7 @@ function renderTeacherDashboard() {
     <div class="stat-card">
       <div class="stat-icon si-navy" style="font-family:var(--font-mono);font-weight:700">S</div>
       <div class="stat-info">
-        <div class="sv">${STUDENTS_DB.filter(s => s.enrolledCourseIds.some(id => courseIds.includes(id))).length}</div>
+        <div class="sv">${STUDENTS_DB.filter(s => (s.enrolledCourseIds || []).some(id => courseIds.includes(id))).length}</div>
         <div class="sl">My Students</div>
       </div>
     </div>
@@ -3441,16 +3426,15 @@ function renderTeacherDashboard() {
   if (cList) {
     cList.innerHTML = '';
     myCourses.forEach(c => {
-      const enrolled = STUDENTS_DB.filter(s => s.enrolledCourseIds.includes(c.id)).length;
+      const enrolled = STUDENTS_DB.filter(s => (s.enrolledCourseIds || []).includes(c.id)).length;
       cList.innerHTML += `
         <div class="course-row">
-          <div class="cr-icon" style="background:${c.colorLight};color:${c.color};
-               font-family:var(--font-mono);font-weight:700">${c.icon}</div>
           <div class="cr-info">
-            <h4>${esc(c.title)}</h4>
-            <small>${c.weeks.length} weeks · ${allTopics(c.id).length} topics · ${enrolled} students</small>
+            <span class="ed-kicker">${esc(c.subject || 'Course')}</span>
+            <h4 style="margin-top:3px">${esc(c.title)}</h4>
+            <small>${(c.weeks || []).length} weeks &middot; ${allTopics(c.id).length} topics &middot; ${enrolled} students</small>
           </div>
-          <a href="courses.html" class="btn btn-ghost btn-sm">Open</a>
+          <a href="courses.html" class="btn btn-outline btn-sm">Open</a>
         </div>`;
     });
     if (!myCourses.length) cList.innerHTML = '<p style="color:var(--text-light);font-size:0.82rem">No courses assigned yet.</p>';
@@ -3459,8 +3443,9 @@ function renderTeacherDashboard() {
   // Pending-grading widget (top 4)
   const pgEl = document.getElementById('t-pending-grading');
   if (pgEl) {
+    pgEl.innerHTML = '';
     const pending = STUDENTS_DB.flatMap(s =>
-      s.assignments
+      (s.assignments || [])
         .filter(a => courseIds.includes(a.courseId) && a.submitted && !a.approved)
         .map(a => ({ ...a, studentName: s.name, studentId: s.id }))
     );
@@ -3489,7 +3474,7 @@ function renderTeacherDashboard() {
   if (tbody) {
     const activities = [];
     STUDENTS_DB.forEach(s => {
-      s.assignments
+      (s.assignments || [])
         .filter(a => courseIds.includes(a.courseId) && a.submitted)
         .forEach(a => activities.push({
           student: s.name,
@@ -3499,7 +3484,7 @@ function renderTeacherDashboard() {
           status: a.approved ? 'badge-green' : 'badge-orange',
           statusText: a.approved ? 'Graded' : 'Needs Approval',
         }));
-      s.quizScores
+      (s.quizScores || [])
         .filter(q => {
           const course = Object.values(COURSES).find(c => allTopics(c.id).some(t => t.id === q.topicId));
           return course && courseIds.includes(course.id);
@@ -3519,10 +3504,10 @@ function renderTeacherDashboard() {
     } else {
       tbody.innerHTML = activities.slice(0, 6).map(a => `
         <tr>
-          <td><strong>${a.student}</strong></td>
-          <td style="color:var(--text-mid)">${a.action}</td>
+          <td><strong>${esc(a.student)}</strong></td>
+          <td style="color:var(--text-mid)">${esc(a.action)}</td>
           <td>${esc(a.course)}</td>
-          <td style="font-family:var(--font-mono);font-size:0.76rem;color:var(--text-light)">${a.time}</td>
+          <td style="font-family:var(--font-mono);font-size:0.76rem;color:var(--text-light)">${esc(a.time)}</td>
           <td><span class="badge ${a.status}">${a.statusText}</span></td>
         </tr>`).join('');
     }
@@ -3549,7 +3534,7 @@ function renderTeacherCourses(coursesToRender = null) {
     bIds.forEach(bid => { const b = BATCHES.find(x => x.id === bid); if (b) { const o = document.createElement('option'); o.value = b.id; o.textContent = b.name; tBatchSel.appendChild(o); } });
   }
 
-  const myCourses = courseIds.map(id => COURSES[id]).filter(Boolean);
+  const myCourses = coursesToRender || courseIds.map(id => COURSES[id]).filter(Boolean);
 
   if (!myCourses.length) {
     grid.innerHTML = '<div style="text-align:center;padding:3rem;color:var(--text-light)">No courses assigned yet.</div>';
@@ -3569,43 +3554,23 @@ function renderTeacherCourses(coursesToRender = null) {
 
     return `
       <div class="card" style="display:flex;flex-direction:column;gap:0">
-        <div style="display:flex;align-items:center;gap:0.85rem;margin-bottom:1rem">
-          <div style="width:40px;height:40px;border-radius:var(--radius);
-                      background:${escAttr(c.colorLight)};color:${escAttr(c.color)};
-                      display:flex;align-items:center;justify-content:center;
-                      font-family:var(--font-mono);font-weight:700;flex-shrink:0">${esc(c.icon)}</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-size:0.95rem;font-weight:600;color:var(--text-dark)">${esc(c.title)}</div>
-            <div style="font-size:0.72rem;color:var(--text-light)">${esc(c.subject)} · ${esc((BATCHES.find(b => b.id === c.batchId) || {}).name || 'Unknown batch')} · ${esc(teacherLabel(c.teacher))}</div>
-          </div>
-          <span class="badge badge-blue">${enrolled} students</span>
+        <span class="ed-kicker">${esc(c.subject)}</span>
+        <h3 style="font-size:1.22rem;font-weight:500;color:var(--text-dark);margin:0.3rem 0 0.35rem">${esc(c.title)}</h3>
+        <div style="font-size:0.8rem;color:var(--text-light);margin-bottom:0.85rem">
+          ${esc((BATCHES.find(b => b.id === c.batchId) || {}).name || 'Unknown batch')} &middot; ${esc(teacherLabel(c.teacher))}
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5rem;margin-bottom:1rem">
-          <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);
-                      padding:0.6rem;text-align:center">
-            <div style="font-size:1.1rem;font-weight:700;font-family:var(--font-mono)">${c.weeks.length}</div>
-            <div style="font-size:0.65rem;color:var(--text-light);text-transform:uppercase">Weeks</div>
+        <p style="font-size:0.83rem;color:var(--text-mid);line-height:1.6;margin-bottom:1rem">${esc(c.description)}</p>
+        <div class="ed-rule-top" style="margin-top:auto;padding-top:0.85rem">
+          <div class="ed-plain-list" style="margin-bottom:1rem">
+            ${enrolled} students &middot; ${c.weeks.length} weeks &middot; ${topicCount} topics
+            ${pendingG > 0 ? ` &middot; <span style="color:var(--blue);font-weight:500">${pendingG} pending review</span>` : ''}
           </div>
-          <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);
-                      padding:0.6rem;text-align:center">
-            <div style="font-size:1.1rem;font-weight:700;font-family:var(--font-mono)">${topicCount}</div>
-            <div style="font-size:0.65rem;color:var(--text-light);text-transform:uppercase">Topics</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="openCourseEditor(${Number(c.id)})">Edit Curriculum</button>
+            <button class="btn btn-outline btn-sm" onclick="openAttendanceModal(${Number(c.id)})">Attendance</button>
+            <a href="students.html" class="btn btn-ghost btn-sm">View Students</a>
+            ${pendingG > 0 ? `<a href="grading.html" class="btn btn-outline btn-sm" style="color:var(--blue);border-color:var(--blue)">${pendingG} to approve</a>` : ''}
           </div>
-          <div style="background:${pendingG > 0 ? 'var(--warning-light)' : 'var(--bg)'};
-                      border:1px solid ${pendingG > 0 ? '#fde68a' : 'var(--border)'};
-                      border-radius:var(--radius);padding:0.6rem;text-align:center">
-            <div style="font-size:1.1rem;font-weight:700;font-family:var(--font-mono);
-                        color:${pendingG > 0 ? 'var(--warning)' : 'var(--text-dark)'}">${pendingG}</div>
-            <div style="font-size:0.65rem;color:var(--text-light);text-transform:uppercase">Pending</div>
-          </div>
-        </div>
-        <p style="font-size:0.78rem;color:var(--text-mid);margin-bottom:1rem;line-height:1.5">${esc(c.description)}</p>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto">
-          <button class="btn btn-primary btn-sm" onclick="openCourseEditor(${Number(c.id)})">Edit Curriculum</button>
-          <button class="btn btn-outline btn-sm" onclick="openAttendanceModal(${Number(c.id)})">Attendance</button>
-          <a href="students.html" class="btn btn-ghost btn-sm">View Students</a>
-          ${pendingG > 0 ? `<a href="grading.html" class="btn btn-outline btn-sm"
-            style="color:var(--warning);border-color:var(--warning)">${pendingG} to approve</a>` : ''}
         </div>
       </div>`;
   });
@@ -3865,7 +3830,7 @@ function openQuizEditor(cid, wi, ti, ci) {
     modal.id = 'quiz-editor-modal';
     document.body.appendChild(modal);
   }
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(2px);padding:1rem';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem';
   modal.style.display = 'flex';
 
   const renderQs = () => questions.map((q, qi) => `
@@ -3910,10 +3875,10 @@ function openQuizEditor(cid, wi, ti, ci) {
             onclick="document.getElementById('quiz-editor-modal').style.display='none'">Close</button>
         </div>
       </div>
-      <div style="padding:0.75rem 1.4rem;background:#f8fafc;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:0.76rem;color:var(--text-mid)">${questions.length} question(s) defined</span>
-        <button class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.25rem 0.6rem"
-          onclick="aiGenerateTopicQuestionsForTeacher(${cid},${wi},${ti},${ci})">✨ AI Generate 10 MCQs</button>
+      <div style="padding:0.75rem 1.4rem;background:var(--bg-panel);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:0.78rem;color:var(--text-mid)">${questions.length} question(s) defined</span>
+        <button class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:0.25rem 0.65rem"
+          onclick="aiGenerateTopicQuestionsForTeacher(${cid},${wi},${ti},${ci})">AI Generate 10 MCQs</button>
       </div>
       <div style="padding:1.25rem" id="quiz-questions-body">
         ${renderQs()}
@@ -4138,6 +4103,7 @@ let _currentStudentCourse = 'all';
 function renderTeacherStudents() {
   const tabsEl = document.getElementById('student-course-tabs');
   if (!tabsEl) return;
+  tabsEl.innerHTML = '';
   const courseIds = getTeacherCourseIds();
   const tabs = [
     { id: 'all', label: 'All Courses' },
@@ -5543,7 +5509,7 @@ function openFeeInstalments() {
   if (!m) {
     m = document.createElement('div');
     m.id = 'fee-modal';
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:1500;backdrop-filter:blur(2px);padding:1rem';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:1500;padding:1rem';
     document.body.appendChild(m);
   }
   m.innerHTML = `
@@ -5656,13 +5622,13 @@ async function renderAdminSubjects() {
     // title attribute. A bare number ("3 courses") isn't enough to act on -
     // you need to know WHICH course you're about to hide.
     const bits = [];
-    if (u.courses.length)    bits.push(`<span class="badge badge-blue"  title="${escAttr(u.courses.join(', '))}">${u.courses.length} course${u.courses.length > 1 ? 's' : ''}</span>`);
-    if (u.teachers.length)   bits.push(`<span class="badge badge-green" title="${escAttr(u.teachers.join(', '))}">${u.teachers.length} teacher${u.teachers.length > 1 ? 's' : ''}</span>`);
-    if (u.entryTests.length) bits.push(`<span class="badge badge-navy"  title="${escAttr(u.entryTests.join(', '))}">${u.entryTests.length} entry test${u.entryTests.length > 1 ? 's' : ''}</span>`);
-    if (u.batches.length)    bits.push(`<span class="badge badge-orange" title="${escAttr(u.batches.join(', '))}">${u.batches.length} batch${u.batches.length > 1 ? 'es' : ''}</span>`);
+    if (u.courses.length)    bits.push(`<span title="${escAttr(u.courses.join(', '))}">${u.courses.length} course${u.courses.length > 1 ? 's' : ''}</span>`);
+    if (u.teachers.length)   bits.push(`<span title="${escAttr(u.teachers.join(', '))}">${u.teachers.length} teacher${u.teachers.length > 1 ? 's' : ''}</span>`);
+    if (u.entryTests.length) bits.push(`<span title="${escAttr(u.entryTests.join(', '))}">${u.entryTests.length} program${u.entryTests.length > 1 ? 's' : ''}</span>`);
+    if (u.batches.length)    bits.push(`<span title="${escAttr(u.batches.join(', '))}">${u.batches.length} batch${u.batches.length > 1 ? 'es' : ''}</span>`);
     const usageCell = bits.length
-      ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${bits.join('')}</div>`
-      : '<span style="font-size:0.72rem;color:var(--text-light)">nothing yet - safe to remove</span>';
+      ? `<span style="font-size:0.78rem;color:var(--text-mid);font-family:var(--font-mono)">${bits.join(' &middot; ')}</span>`
+      : '<span style="font-size:0.74rem;color:var(--text-light)">unused</span>';
 
     // Rename mode swaps just the name cell for an input, so the usage column
     // stays visible while you're deciding.
@@ -5686,7 +5652,7 @@ async function renderAdminSubjects() {
     return `<tr>
       <td>
         <strong>${esc(s.name)}</strong>
-        ${s.isCore ? '<span class="badge badge-navy" style="margin-left:6px;font-size:0.62rem" title="Seeded subject the built-in entry tests depend on">core</span>' : ''}
+        ${s.isCore ? '<span style="margin-left:6px;font-size:0.72rem;color:var(--text-light);font-family:var(--font-mono)" title="Seeded subject the built-in entry tests depend on">(core)</span>' : ''}
       </td>
       <td>${usageCell}</td>
       <td>
@@ -5869,7 +5835,7 @@ function openEditTestSubjects(tid) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'edit-test-subjects-modal';
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;z-index:1000;backdrop-filter:blur(3px)';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:1000;';
     document.body.appendChild(modal);
   }
   modal.innerHTML = `
@@ -5963,11 +5929,10 @@ function renderTestTags() {
   el.innerHTML = ENTRY_TESTS.length
     ? ENTRY_TESTS.map(t => `
       <div class="tag-item" id="tag-${escAttr(t.id)}">
-        <span style="width:7px;height:7px;border-radius:50%;background:${escAttr(t.color || '#1B5FAD')};flex-shrink:0"></span>
-        ${esc(t.name)}
+        <span>${esc(t.name)}</span>
         <button onclick="removeTest('${escAttr(t.id)}')" title="Remove">&#215;</button>
       </div>`).join('')
-    : '<span style="font-size:0.78rem;color:var(--text-light)">No entry tests yet.</span>';
+    : '<span style="font-size:0.82rem;color:var(--text-light)">No entry tests yet.</span>';
 
   // Fill the add-form subject picker from the live subject list.
   const subjSel = document.getElementById('new-test-subject-inp');
@@ -5984,24 +5949,27 @@ function renderTestTags() {
   if (tbody) {
     tbody.innerHTML = ENTRY_TESTS.length
       ? ENTRY_TESTS.map((t, i) => {
-          const color = t.color || '#1B5FAD';
           const subs  = t.subjects || [];
           return `<tr>
-        <td style="font-family:var(--font-mono)">${i + 1}</td>
-        <td><strong>${esc(t.name)}</strong><div style="font-size:0.7rem;color:var(--text-light)">${esc(t.desc || '')}</div></td>
+        <td style="font-family:var(--font-mono);color:var(--text-light);width:48px">${i + 1}</td>
         <td>
-          <div style="display:flex;flex-wrap:wrap;gap:3px;align-items:center">
+          <div style="font-family:var(--font-display);font-size:1.05rem;font-weight:500;color:var(--text-dark)">${esc(t.name)}</div>
+          ${t.desc ? `<div style="font-size:0.78rem;color:var(--text-light);margin-top:3px;line-height:1.45">${esc(t.desc)}</div>` : ''}
+        </td>
+        <td>
+          <div style="font-size:0.84rem;color:var(--text-mid);line-height:1.6">
             ${subs.length
-              ? subs.map(s => `<span class="badge badge-blue" style="font-size:0.65rem">${esc(s)}</span>`).join('')
-              : '<span class="badge badge-red" style="font-size:0.65rem">none - no course can use this test</span>'}
-            <button onclick="openEditTestSubjects('${escAttr(t.id)}')" style="background:none;border:1px dashed var(--border);border-radius:3px;font-size:0.65rem;padding:1px 6px;cursor:pointer;color:var(--text-light)">edit</button>
+              ? esc(subs.join(', '))
+              : '<span style="color:var(--blue);font-size:0.8rem">No subjects assigned</span>'}
+          </div>
+          <div style="margin-top:4px">
+            <button class="ed-text-link" onclick="openEditTestSubjects('${escAttr(t.id)}')">Edit subjects</button>
           </div>
         </td>
-        <td><span class="badge" style="background:${escAttr(color)}22;color:${escAttr(color)}">${esc(t.name)}</span></td>
-        <td><button class="btn btn-danger btn-sm" onclick="removeTest('${escAttr(t.id)}')">Remove</button></td>
+        <td style="width:100px;text-align:right"><button class="btn btn-danger btn-sm" onclick="removeTest('${escAttr(t.id)}')">Remove</button></td>
       </tr>`;
         }).join('')
-      : '<tr><td colspan="5" style="text-align:center;padding:1.25rem;color:var(--text-light)">No entry tests yet.</td></tr>';
+      : '<tr><td colspan="4" style="text-align:center;padding:1.75rem;color:var(--text-light)">No entry tests yet.</td></tr>';
   }
 }
 
@@ -6226,7 +6194,6 @@ function renderAdminBatches(batchesToRender = null) {
 
   const batches = batchesToRender || BATCHES; grid.innerHTML = batches.map(b => {
     const test = ENTRY_TESTS.find(t => t.id === b.entryTestId) || ENTRY_TESTS.find(t => t.name === b.entryTest);
-    const testColor = (test && test.color) || '#1B5FAD';
     const subjects = (test && test.subjects) || [];
     const students = STUDENTS_DB.filter(s => (b.studentIds || []).includes(s.id));
     const courseCount = Object.values(COURSES).filter(c => c.batchId === b.id).length;
@@ -6234,44 +6201,42 @@ function renderAdminBatches(batchesToRender = null) {
     const staffRows = subjects.map(sub => {
       const tid = b.subjectTeachers && b.subjectTeachers[sub];
       const t = tid ? teacherFromRef(tid) : null;
-      return `<div style="font-size:0.8rem;display:flex;justify-content:space-between;gap:8px;margin-bottom:3px">
-        <span style="color:var(--text-mid)">${esc(sub)}</span>
-        ${t ? `<span style="font-weight:500">${esc(t.name)}</span>` : '<span style="color:var(--danger);font-size:0.72rem">no teacher</span>'}
-      </div>`;
-    }).join('') || '<div style="font-size:0.78rem;color:var(--text-light)">This entry test has no subjects.</div>';
+      return `<tr>
+        <td style="padding:0.5rem 0;border-bottom:1px solid var(--border);color:var(--text-mid);font-size:0.82rem">${esc(sub)}</td>
+        <td style="padding:0.5rem 0;border-bottom:1px solid var(--border);text-align:right;font-size:0.82rem">
+          ${t ? `<span style="color:var(--text-dark);font-weight:500">${esc(t.name)}</span>` : '<span style="color:var(--blue);font-family:var(--font-mono);font-size:0.74rem">Unassigned</span>'}
+        </td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="2" style="padding:0.5rem 0;font-size:0.8rem;color:var(--text-light)">This entry test has no subjects.</td></tr>';
+
+    const enrolledSummary = students.length
+      ? `${students.slice(0, 5).map(s => esc(firstName(s.name))).join(', ')}${students.length > 5 ? ` + ${students.length - 5} more` : ''}`
+      : 'No students enrolled yet.';
 
     return `
-      <div class="card" style="border-top:3px solid ${escAttr(testColor)}">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:0.85rem">
-          <div>
-            <div style="font-size:0.95rem;font-weight:600;color:var(--text-dark);margin-bottom:3px">${esc(b.name)}</div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap">
-              <span class="badge" style="background:${escAttr(testColor)}22;color:${escAttr(testColor)}">${esc(b.entryTest)}</span>
-              <span class="badge ${b.status === 'active' ? 'badge-green' : b.status === 'completed' ? 'badge-navy' : 'badge-orange'}">${esc(b.status)}</span>
-            </div>
+      <div class="card">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:0.6rem">
+          <div style="min-width:0">
+            <span class="ed-kicker ${b.status === 'active' ? 'accent' : ''}">${esc(b.entryTest)} &middot; ${esc(b.status)}</span>
+            <h3 style="font-size:1.25rem;font-weight:500;color:var(--text-dark);margin-top:0.25rem">${esc(b.name)}</h3>
           </div>
-          <button class="btn btn-ghost btn-sm" onclick="openAdminBatchModal('${escAttr(b.id)}')">Edit</button>
+          <button class="btn btn-outline btn-sm" onclick="openAdminBatchModal('${escAttr(b.id)}')">Edit</button>
         </div>
-        <div style="margin-bottom:0.85rem">
-          <div style="font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:var(--text-light);margin-bottom:0.35rem">Subjects &amp; teachers</div>
-          ${staffRows}
+
+        <div class="ed-plain-list" style="margin-bottom:1rem;font-family:var(--font-mono);font-size:0.76rem;color:var(--text-mid)">
+          Starts ${esc(fmtDate(b.startDate))} &middot; ${students.length} student${students.length === 1 ? '' : 's'} &middot; ${courseCount} of ${subjects.length} courses
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:1rem">
-          <div style="font-size:0.78rem;color:var(--text-mid)">Start Date</div>
-          <div style="font-size:0.78rem;font-family:var(--font-mono)">${esc(fmtDate(b.startDate))}</div>
-          <div style="font-size:0.78rem;color:var(--text-mid)">Students</div>
-          <div style="font-size:0.78rem;font-family:var(--font-mono);font-weight:600">${students.length}</div>
-          <div style="font-size:0.78rem;color:var(--text-mid)">Courses created</div>
-          <div style="font-size:0.78rem;font-family:var(--font-mono);font-weight:600">${courseCount} of ${subjects.length}</div>
+
+        <div class="ed-rule-top" style="margin-top:0;padding-top:0.85rem">
+          <div class="ed-kicker" style="margin-bottom:0.35rem">Subjects &amp; Faculty</div>
+          <table style="width:100%;border-collapse:collapse">
+            <tbody>${staffRows}</tbody>
+          </table>
         </div>
-        ${students.length ? `
-        <div style="border-top:1px solid var(--border);padding-top:0.75rem">
-          <div style="font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:var(--text-light);margin-bottom:0.4rem">Enrolled</div>
-          <div style="display:flex;flex-wrap:wrap;gap:4px">
-            ${students.slice(0, 4).map(s => `<span class="badge badge-blue" style="font-size:0.65rem">${esc(firstName(s.name))}</span>`).join('')}
-            ${students.length > 4 ? `<span class="badge badge-navy">+${students.length - 4}</span>` : ''}
-          </div>
-        </div>` : '<div style="border-top:1px solid var(--border);padding-top:0.75rem;font-size:0.78rem;color:var(--text-light)">No students enrolled yet.</div>'}
+
+        <div style="margin-top:1rem;font-size:0.8rem;color:var(--text-mid);line-height:1.5">
+          <span style="color:var(--text-light)">Enrolled (${students.length}):</span> ${enrolledSummary}
+        </div>
       </div>`;
   }).join('');
 }
@@ -6441,11 +6406,10 @@ function renderAdminDashboard() {
 // as a visible warning on the card rather than letting it fail silently.
 
 const COURSE_COLOR_TINTS = {
-  '#1B5FAD': '#EBF2FB',
-  '#0E8A5F': '#E7F5EF',
-  '#C47C08': '#FCF3E3',
-  '#7c3aed': '#F1EAFE',
-  '#C0392B': '#FBEDEB',
+  '#7A2021': '#EFE2DF',
+  '#111111': '#EAE3D4',
+  '#4D463E': '#EAE3D4',
+  '#787066': '#EAE3D4',
 };
 
 /** True if any entry test requires this subject - i.e. auto-enrollment can reach it. */
@@ -6512,50 +6476,36 @@ function renderAdminCourses(coursesToRender = null) {
     const teacherName = c.teacher ? esc(teacherLabel(c.teacher)) : '<em>no teacher assigned</em>';
 
     return `
-      <div class="card">
-        <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem">
-          <div style="width:36px;height:36px;border-radius:var(--radius);background:${escAttr(c.colorLight || '#EBF2FB')};
-                      color:${escAttr(c.color || '#1B5FAD')};display:flex;align-items:center;justify-content:center;
-                      font-family:var(--font-mono);font-weight:700;flex-shrink:0">${esc(c.icon || '?')}</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:600;color:var(--text-dark)">${esc(c.title)}</div>
-            <div style="font-size:0.72rem;color:var(--text-light)">
-              ${esc(batch ? batch.name : 'Unknown batch')} &middot; ${esc(c.subject)} &middot; ${teacherName}
-            </div>
-          </div>
-          <span class="badge badge-blue">${enrolled} student${enrolled === 1 ? '' : 's'}</span>
+      <div class="card" style="display:flex;flex-direction:column;gap:0">
+        <span class="ed-kicker">${esc(c.subject)}</span>
+        <h3 style="font-size:1.22rem;font-weight:500;color:var(--text-dark);margin:0.3rem 0 0.3rem">${esc(c.title)}</h3>
+        <div style="font-size:0.8rem;color:var(--text-light);margin-bottom:0.85rem">
+          ${esc(batch ? batch.name : 'Unknown batch')} &middot; ${teacherName}
         </div>
 
-        <p style="font-size:0.8rem;color:var(--text-mid);margin-bottom:0.75rem">
+        <p style="font-size:0.83rem;color:var(--text-mid);margin-bottom:1rem;line-height:1.6">
           ${c.description ? esc(c.description) : '<em style="color:var(--text-light)">No description.</em>'}
         </p>
 
-        <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem">
-          <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0.5rem;text-align:center">
-            <div style="font-size:1rem;font-weight:700;font-family:var(--font-mono)">${weeks}</div>
-            <div style="font-size:0.62rem;color:var(--text-light);text-transform:uppercase">Weeks</div>
+        <div class="ed-rule-top" style="margin-top:auto;padding-top:0.85rem">
+          <div class="ed-plain-list" style="margin-bottom:0.85rem">
+            ${weeks} weeks &middot; ${topics} topics &middot; ${enrolled} student${enrolled === 1 ? '' : 's'}
           </div>
-          <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0.5rem;text-align:center">
-            <div style="font-size:1rem;font-weight:700;font-family:var(--font-mono)">${topics}</div>
-            <div style="font-size:0.62rem;color:var(--text-light);text-transform:uppercase">Topics</div>
+
+          ${c.teacher ? '' : `
+            <div class="ed-inline-alert accent">
+              No teacher assigned to <strong>${esc(c.subject)}</strong> in this batch. Assign one on the Batches page.
+            </div>`}
+
+          ${topics ? '' : `
+            <div class="ed-inline-alert">
+              Curriculum is empty. ${c.teacher ? esc(teacherLabel(c.teacher)) : 'The assigned teacher'} needs to add weeks and topics.
+            </div>`}
+
+          <div style="display:flex;gap:8px;margin-top:0.5rem">
+            <button class="btn btn-outline btn-sm" onclick="openAdminCourseModal(${Number(c.id)})">Edit</button>
+            <button class="btn btn-ghost btn-sm" onclick="deleteAdminCourse(${Number(c.id)})">Delete</button>
           </div>
-        </div>
-
-        ${c.teacher ? '' : `
-          <div style="font-size:0.72rem;color:#C0392B;background:#FBEDEB;border-radius:var(--radius);
-                      padding:0.45rem 0.6rem;margin-bottom:0.75rem;line-height:1.5">
-            No teacher is assigned to <strong>${esc(c.subject)}</strong> in this batch. Assign one on the Batches page.
-          </div>`}
-
-        ${topics ? '' : `
-          <div style="font-size:0.72rem;color:var(--text-mid);background:var(--bg);border-radius:var(--radius);
-                      padding:0.45rem 0.6rem;margin-bottom:0.75rem;line-height:1.5">
-            Curriculum is empty. ${c.teacher ? esc(teacherLabel(c.teacher)) : 'The assigned teacher'} needs to add weeks and topics.
-          </div>`}
-
-        <div style="display:flex;gap:6px">
-          <button class="btn btn-outline btn-sm" onclick="openAdminCourseModal(${Number(c.id)})">Edit</button>
-          <button class="btn btn-ghost btn-sm" onclick="deleteAdminCourse(${Number(c.id)})">Delete</button>
         </div>
       </div>`;
   }).join('');
@@ -6636,7 +6586,7 @@ function openAdminCourseModal(id = null) {
   document.getElementById('acm2-title').value = course ? (course.title || '') : '';
   document.getElementById('acm2-icon').value  = course ? (course.icon || '') : '';
   document.getElementById('acm2-desc').value  = course ? (course.description || '') : '';
-  document.getElementById('acm2-color').value = course ? (course.color || '#1B5FAD') : '#1B5FAD';
+  document.getElementById('acm2-color').value = course ? (course.color || '#7A2021') : '#7A2021';
 
   if (course) {
     batchSel.value = course.batchId; batchSel.disabled = true;
@@ -6667,7 +6617,7 @@ async function saveAdminCourse() {
   const batchId     = fv('acm2-batch');
   const subject     = editingId ? ((COURSES[editingId] || {}).subject || '') : fv('acm2-subject');
   const description = fv('acm2-desc').trim();
-  const color       = fv('acm2-color') || '#1B5FAD';
+  const color       = fv('acm2-color') || '#7A2021';
   const icon        = (fv('acm2-icon').trim() || subject.charAt(0)).toUpperCase();
 
   clearFieldErrors('admin-course-modal');
@@ -6675,7 +6625,7 @@ async function saveAdminCourse() {
   if (!editingId && !batchId) { setFieldError('acm2-batch', 'Pick a batch first.'); return; }
   if (!editingId && !subject) { setFieldError('acm2-subject', 'Pick a subject.'); return; }
 
-  const payload = { title, icon, color, colorLight: COURSE_COLOR_TINTS[color] || '#EBF2FB', description };
+  const payload = { title, icon, color, colorLight: COURSE_COLOR_TINTS[color] || '#EFE2DF', description };
   if (!editingId) { payload.batchId = batchId; payload.subject = subject; }
 
   const btn = document.getElementById('acm2-save-btn');
@@ -6996,9 +6946,9 @@ function openAIStudyPanel(courseId) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'ai-study-modal';
-    modal.style.cssText = `position:fixed;inset:0;background:rgba(0,0,0,0.45);
+    modal.style.cssText = `position:fixed;inset:0;background:rgba(17,17,17,0.5);
       display:flex;align-items:center;justify-content:center;
-      z-index:500;backdrop-filter:blur(4px);padding:1rem`;
+      z-index:500;padding:1rem`;
     document.body.appendChild(modal);
   }
 
@@ -7022,12 +6972,12 @@ function renderAIStudyModalContent(modal, courseId) {
     const isWeak = attempted && attempted.pct < 70;
     const isPassed = attempted && attempted.pct >= 70;
 
-    const baseBg = !attempted ? 'var(--border)' : isWeak ? '#fecaca' : '#bbf7d0';
-    const baseColor = !attempted ? 'var(--text-light)' : isWeak ? '#991b1b' : '#166534';
-    const outline = isSelected ? 'box-shadow: 0 0 0 2px #2563EB; font-weight:700;' : 'opacity:0.85;';
+    const baseBg = !attempted ? 'var(--bg-panel)' : isWeak ? 'var(--blue-pale)' : 'var(--surface-pure)';
+    const baseColor = !attempted ? 'var(--text-light)' : isWeak ? 'var(--blue)' : 'var(--text-dark)';
+    const outline = isSelected ? 'outline: 1.5px solid var(--blue); font-weight:600;' : '';
 
     return `<span class="study-topic-pill" data-id="${escAttr(t.id)}" onclick="toggleStudyTopicSelection('${escAttr(t.id)}', ${courseId})"
-      style="font-size:0.74rem;padding:4px 10px;border-radius:20px;cursor:pointer;transition:all 0.15s ease;user-select:none;display:inline-flex;align-items:center;gap:4px;background:${baseBg};color:${baseColor};${outline}"
+      style="font-size:0.76rem;padding:4px 10px;border:1px solid var(--border-dark);border-radius:var(--radius);cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px;background:${baseBg};color:${baseColor};${outline}"
       title="Click to toggle selection for AI notes &amp; quiz">
       ${isSelected ? '&#10003; ' : ''}${esc(t.title)}${attempted ? ' · ' + attempted.pct + '%' : ''}
     </span>`;
@@ -7074,17 +7024,17 @@ function renderAIStudyModalContent(modal, courseId) {
             </div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px">${topicPillsHtml}</div>
-          <div style="font-size:0.68rem;color:var(--text-light);margin-top:6px">
-            Green = passed (≥70%) · Red = needs work · Grey = not attempted · Click to select
+          <div style="font-size:0.7rem;color:var(--text-light);margin-top:6px">
+            Ink = passed (&ge;70%) &middot; Maroon = needs review &middot; Muted = not attempted &middot; Click to select
           </div>
         </div>
 
-        <div id="ai-study-summary-box" style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:var(--radius);
-                    padding:0.85rem 1rem;margin-bottom:1.25rem">
-          <div style="font-size:0.78rem;font-weight:600;color:#92400E;margin-bottom:4px">
+        <div id="ai-study-summary-box" style="background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);
+                    padding:0.9rem 1.05rem;margin-bottom:1.25rem">
+          <div style="font-size:0.8rem;font-weight:600;color:var(--text-dark);margin-bottom:4px">
             ${selectedTopics.length} topic${selectedTopics.length !== 1 ? 's' : ''} selected for AI revision notes
           </div>
-          <div style="font-size:0.75rem;color:#78350F;line-height:1.5">
+          <div style="font-size:0.77rem;color:var(--text-mid);line-height:1.5">
             ${selectedTopics.length ? selectedTopics.map(t => {
               const att = attemptedTopics.find(a => a.topicId === t.id);
               return `${esc(t.title)}${att ? ' (' + att.pct + '%)' : ''}`;
@@ -7175,8 +7125,8 @@ function renderAIStudyModalContent(modal, courseId) {
             Close
           </button>
         </div>` : `
-        <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:var(--radius);
-                    padding:0.85rem 1rem;font-size:0.82rem;color:#991B1B;text-align:center">
+        <div style="background:var(--blue-pale);border:1px solid var(--blue-pale2);border-radius:var(--radius);
+                    padding:0.85rem 1rem;font-size:0.82rem;color:var(--blue);text-align:center">
           All ${MAX_ATTEMPTS} attempts used for this subject. Please consult your instructor for further assistance.
         </div>`}
       </div>
@@ -7397,9 +7347,9 @@ function openRetryQuizModal(courseId, attemptNum, questions) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'retry-quiz-modal';
-    modal.style.cssText = `position:fixed;inset:0;background:rgba(0,0,0,0.45);
+    modal.style.cssText = `position:fixed;inset:0;background:rgba(17,17,17,0.5);
       display:flex;align-items:center;justify-content:center;
-      z-index:600;backdrop-filter:blur(4px);padding:1rem`;
+      z-index:600;padding:1rem`;
     document.body.appendChild(modal);
   }
 
@@ -7694,7 +7644,7 @@ async function navigateToShellPage(url, pushState = true) {
     });
 
     // 6. Run page initializers for the new active view
-    runPageInitializers();
+    renderCurrentPage();
     window.scrollTo(0, 0);
   } catch (err) {
     console.warn('In-shell navigation failed, falling back to full navigation:', err.message);
@@ -7718,7 +7668,7 @@ async function openAttendanceModal(courseId) {
   if (!m) {
     m = document.createElement('div');
     m.id = 'attendance-sheet-modal';
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:450;backdrop-filter:blur(2px);padding:1rem';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:450;padding:1rem';
     document.body.appendChild(m);
   }
 
@@ -7936,7 +7886,7 @@ async function openQuizManager(courseId) {
   if (!m) {
     m = document.createElement('div');
     m.id = 'quiz-manager-modal';
-    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:460;backdrop-filter:blur(2px);padding:1rem';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:460;padding:1rem';
     document.body.appendChild(m);
   }
 
@@ -8035,7 +7985,7 @@ async function openQuizEditorModal(courseId, quizId = null) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'quiz-builder-modal';
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;z-index:480;backdrop-filter:blur(2px);padding:1rem';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:480;padding:1rem';
     document.body.appendChild(modal);
   }
 
@@ -8216,7 +8166,7 @@ async function startQuizRunner(quizId) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'quiz-runner-modal';
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;z-index:500;backdrop-filter:blur(3px);padding:1rem';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,0.5);display:flex;align-items:center;justify-content:center;z-index:500;padding:1rem';
     document.body.appendChild(modal);
   }
 
@@ -8450,7 +8400,7 @@ async function submitQuizRunner(isAuto = false) {
       if (freshUser) saveSession(getToken(), freshUser);
     } catch (e) {}
 
-    if (typeof runPageInitializers === 'function') runPageInitializers();
+    if (typeof renderCurrentPage === 'function') renderCurrentPage();
   } catch (err) {
     showToast(err.message || 'Failed to submit quiz.');
     if (btn) { btn.disabled = false; btn.textContent = 'Submit Answers →'; }
@@ -8472,34 +8422,34 @@ function renderQuizRunnerResult(res) {
     const explanation = res.explanations[qi];
 
     return `
-      <div style="background:${isCorrect ? '#f0fdf4' : '#fef2f2'};border:1px solid ${isCorrect ? '#bbf7d0' : '#fecaca'};border-radius:var(--radius);padding:1rem;margin-bottom:0.85rem">
+      <div style="background:${isCorrect ? 'var(--bg-panel)' : 'var(--blue-pale)'};border:1px solid ${isCorrect ? 'var(--border-dark)' : 'var(--blue-pale2)'};border-radius:var(--radius);padding:1rem;margin-bottom:0.85rem">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem">
           <div style="font-weight:600;font-size:0.85rem;color:var(--text-dark)">Q${qi + 1}. ${fmtMath(q.q)}</div>
-          <span class="badge ${isCorrect ? 'badge-green' : 'badge-red'}">${isCorrect ? 'Correct (+1)' : 'Incorrect (0)'}</span>
+          <span class="badge ${isCorrect ? 'badge-navy' : 'badge-red'}">${isCorrect ? 'Correct (+1)' : 'Incorrect (0)'}</span>
         </div>
         <div style="font-size:0.78rem;margin-bottom:0.35rem">
           Your Answer: <strong>${studentAns !== null ? String.fromCharCode(65 + studentAns) + ' - ' + fmtMath(q.options[studentAns]) : 'Not answered'}</strong>
         </div>
         ${!isCorrect ? `
-          <div style="font-size:0.78rem;color:#15803d;margin-bottom:0.35rem">
+          <div style="font-size:0.78rem;color:var(--text-dark);margin-bottom:0.35rem">
             Correct Answer: <strong>${String.fromCharCode(65 + correctAns)} - ${fmtMath(q.options[correctAns])}</strong>
           </div>` : ''}
-        ${explanation ? `<div style="font-size:0.74rem;color:var(--text-mid);margin-top:0.35rem;border-top:1px dashed rgba(0,0,0,0.1);padding-top:0.35rem"><em>Explanation:</em> ${fmtMath(explanation)}</div>` : ''}
+        ${explanation ? `<div style="font-size:0.74rem;color:var(--text-mid);margin-top:0.35rem;border-top:1px dashed var(--border-dark);padding-top:0.35rem"><em>Explanation:</em> ${fmtMath(explanation)}</div>` : ''}
       </div>`;
   }).join('');
 
   modal.innerHTML = `
-    <div style="background:var(--white);border-radius:var(--radius-xl);width:100%;max-width:760px;max-height:90vh;display:flex;flex-direction:column;border:1px solid var(--border);box-shadow:var(--shadow-lg);overflow:hidden">
-      <div style="padding:1.4rem;border-bottom:1px solid var(--border);text-align:center;background:${passed ? '#f0fdf4' : '#fff7ed'}">
+    <div style="background:var(--white);border-radius:var(--radius);width:100%;max-width:760px;max-height:90vh;display:flex;flex-direction:column;border:1px solid var(--border-dark);overflow:hidden">
+      <div style="padding:1.4rem;border-bottom:1px solid var(--border);text-align:center;background:${passed ? 'var(--bg-panel)' : 'var(--blue-pale)'}">
         <div style="margin-bottom:4px">
           <span class="badge ${res.attemptNum > 1 ? 'badge-blue' : 'badge-ghost'}">
             Attempt ${res.attemptNum || 1} of 2 ${res.attemptNum > 1 ? '(AI Generated)' : '(Teacher Quiz)'}
           </span>
         </div>
-        <h3 style="font-size:1.15rem;color:${passed ? '#166534' : '#9a3412'};margin-bottom:0.25rem">
-          ${passed ? 'Assessment Completed' : 'Assessment Completed'}
+        <h3 style="font-size:1.2rem;color:${passed ? 'var(--text-dark)' : 'var(--blue)'};margin-bottom:0.25rem">
+          Assessment Completed
         </h3>
-        <div style="font-size:1.5rem;font-weight:700;font-family:var(--font-mono);color:${passed ? '#15803d' : '#c2410c'}">
+        <div style="font-size:1.55rem;font-weight:600;font-family:var(--font-mono);color:${passed ? 'var(--text-dark)' : 'var(--blue)'}">
           ${res.score} / ${res.total} (${pct}%)
         </div>
         <div style="font-size:0.8rem;color:var(--text-mid);margin-top:0.35rem">
@@ -8513,7 +8463,7 @@ function renderQuizRunnerResult(res) {
         ${reviewHtml}
       </div>
       <div style="padding:0.9rem 1.4rem;border-top:1px solid var(--border);display:flex;justify-content:flex-end;background:var(--bg)">
-        <button class="btn btn-primary btn-sm" onclick="closeQuizRunnerModal();runPageInitializers()">Finish &amp; Close</button>
+        <button class="btn btn-primary btn-sm" onclick="closeQuizRunnerModal();renderCurrentPage()">Finish &amp; Close</button>
       </div>
     </div>`;
 }
@@ -8750,26 +8700,23 @@ function renderCourseLiveBanner(cid) {
   const todayName = days[new Date().getDay()];
   const todayCls = classes.find(c => c.day === todayName) || classes[0];
 
-  const meetingUrl = todayCls.link || (/^https?:\/\//i.test(todayCls.room) ? todayCls.room : '');
+  const meetingUrl = getScheduleMeetUrl(todayCls);
   const isLiveActive = isClassTimeActive(todayCls.day, todayCls.time, todayCls.duration);
 
   let joinButtonHtml = '';
   if (meetingUrl) {
     if (isLiveActive) {
-      joinButtonHtml = `<a href="${escAttr(meetingUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-live-join active">Join Live Class Now</a>`;
+      joinButtonHtml = `<a href="${escAttr(meetingUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="btn btn-sm btn-live-join active">Join Live Class Now</a>`;
     } else {
-      joinButtonHtml = `<button class="btn btn-sm btn-live-join disabled" disabled title="Join activates 20 minutes before class">Live Link (at ${esc(todayCls.time)})</button>`;
+      joinButtonHtml = `<a href="${escAttr(meetingUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="btn btn-outline btn-sm" title="Scheduled at ${escAttr(todayCls.time)}">Open Link (${esc(todayCls.time)})</a>`;
     }
   }
 
   banner.innerHTML = `
-    <div class="card" style="margin-bottom:1.25rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;background:var(--bg);border-color:var(--border)">
-      <div style="display:flex;align-items:center;gap:0.75rem">
-        <div style="width:36px;height:36px;border-radius:var(--radius);background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.75rem">LIVE</div>
-        <div>
-          <div style="font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:0.06em">${todayCls.day === todayName ? 'Class Today' : 'Next Scheduled Class'} (${esc(todayCls.type)})</div>
-          <div style="font-weight:600;font-size:0.9rem;color:var(--text-dark)">${esc(todayCls.day)} at ${esc(todayCls.time)} · ${esc(todayCls.room || (meetingUrl ? 'Online' : 'TBA'))}</div>
-        </div>
+    <div class="card${meetingUrl ? ' clickable' : ''}"${meetingUrl ? ` onclick="openScheduleLink('${escAttr(meetingUrl)}', event)" title="Click to open class link in new tab"` : ''} style="margin-bottom:1.25rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;${meetingUrl ? 'cursor:pointer;' : ''}">
+      <div>
+        <span class="ed-kicker ${isLiveActive ? 'accent' : ''}">${todayCls.day === todayName ? 'Class Today' : 'Next Scheduled Class'} &middot; ${esc(todayCls.type)}</span>
+        <div style="font-weight:600;font-size:0.95rem;color:var(--text-dark);margin-top:3px">${esc(todayCls.day)} at ${esc(todayCls.time)} &middot; ${esc(todayCls.room || (meetingUrl ? 'Online' : 'TBA'))}</div>
       </div>
       ${joinButtonHtml}
     </div>`;
@@ -9114,14 +9061,14 @@ function renderTeacherAttendanceMatrixTable() {
   // Render Rightmost Column: Latest Class (with editable date header)
   if (!isLatestAlreadyRecorded) {
     html += `
-      <th style="padding:0.5rem 0.65rem;text-align:center;min-width:145px;border-bottom:1px solid var(--border);border-right:2px solid var(--navy);background:#f8fafc">
+      <th style="padding:0.5rem 0.65rem;text-align:center;min-width:145px;border-bottom:1px solid var(--border);border-right:1px solid var(--border-dark);background:var(--bg-panel)">
         <div style="display:flex;align-items:center;justify-content:center;gap:4px;margin-bottom:3px">
-          <span style="font-size:0.68rem;color:var(--navy);font-family:var(--font-mono);font-weight:700">L${totalLecturesCount + 1} (Latest Class)</span>
+          <span style="font-size:0.68rem;color:var(--navy);font-family:var(--font-mono);font-weight:500">L${totalLecturesCount + 1} (Latest Class)</span>
         </div>
         <input type="date" id="t-att-latest-date-input" value="${escAttr(_teacherAttLatestDate)}"
                onchange="onTeacherAttLatestDateChange(this.value)"
                title="Editable date for latest or delayed class"
-               style="font-size:0.72rem;padding:2px 4px;border:1px solid var(--border);border-radius:4px;width:115px;background:#fff;text-align:center">
+               style="font-size:0.72rem;padding:2px 4px;border:1px solid var(--border-dark);border-radius:var(--radius);width:115px;background:var(--surface-pure);text-align:center">
         <div style="display:flex;gap:4px;justify-content:center;margin-top:4px">
           <button type="button" class="btn btn-ghost btn-xs" style="font-size:0.65rem;padding:1px 5px" onclick="teacherMarkLatestAll('present')" title="Mark all students present">All P</button>
           <button type="button" class="btn btn-ghost btn-xs" style="font-size:0.65rem;padding:1px 5px" onclick="teacherMarkLatestAll('untouched')" title="Clear / No class held">Clear</button>
@@ -9176,7 +9123,7 @@ function renderTeacherAttendanceMatrixTable() {
       const markClass = curMark === 'untouched' ? 'att-unmarked' : 'att-' + curMark.charAt(0);
 
       latestCellHtml = `
-        <td style="padding:0.4rem;text-align:center;border-bottom:1px solid var(--border);border-right:2px solid var(--navy);background:#fcfdfe">
+        <td style="padding:0.4rem;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border-dark);background:var(--surface-pure)">
           <button type="button" class="att-cell-btn ${markClass}" data-sid="${escAttr(s.id)}" onclick="toggleTeacherLatestAttCell(this)" title="Click to cycle: P &rarr; A &rarr; L &rarr; -">
             ${markLabel}
           </button>
@@ -9189,14 +9136,14 @@ function renderTeacherAttendanceMatrixTable() {
     html += `
       <tr data-sid="${escAttr(s.id)}">
         <td class="pin-col-1" style="padding:0.5rem;text-align:center;color:var(--text-light);border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${idx + 1}</td>
-        <td class="pin-col-2" style="padding:0.5rem 0.8rem;font-family:var(--font-mono);font-weight:600;font-size:0.78rem;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${esc(s.rollNo || '-')}</td>
+        <td class="pin-col-2" style="padding:0.5rem 0.8rem;font-family:var(--font-mono);font-weight:500;font-size:0.78rem;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${esc(s.rollNo || '-')}</td>
         <td class="pin-col-3" style="padding:0.5rem 0.8rem;font-weight:500;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${esc(s.name)}</td>
         ${pastCells}
         ${latestCellHtml}
-        <td class="t-att-sum-cnt" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:600;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${attended}/${effectiveTotal}</td>
-        <td class="t-att-sum-pct" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:700;color:${isEligible ? 'var(--success)' : 'var(--danger)'};border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${pct}%</td>
+        <td class="t-att-sum-cnt" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:500;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${attended}/${effectiveTotal}</td>
+        <td class="t-att-sum-pct" style="padding:0.5rem;text-align:center;font-family:var(--font-mono);font-weight:600;color:${isEligible ? 'var(--text-dark)' : 'var(--blue)'};border-bottom:1px solid var(--border);border-right:1px solid var(--border)">${pct}%</td>
         <td class="t-att-sum-status" style="padding:0.5rem;text-align:center;border-bottom:1px solid var(--border)">
-          <span class="badge ${isEligible ? 'badge-green' : 'badge-danger'}" style="font-size:0.68rem">${isEligible ? 'Eligible' : 'Shortage'}</span>
+          <span class="badge ${isEligible ? 'badge-navy' : 'badge-red'}" style="font-size:0.7rem">${isEligible ? 'Eligible' : 'Shortage'}</span>
         </td>
       </tr>`;
   });
@@ -9455,7 +9402,7 @@ async function loadStudentCourseAttendanceLog(cid) {
     if (total === 0) {
       if (barEl) {
         barEl.style.width = '100%';
-        barEl.style.background = '#475569';
+        barEl.style.background = 'var(--border-dark)';
       }
       if (pctEl) {
         pctEl.textContent = 'No Classes Held Yet';
@@ -9466,14 +9413,11 @@ async function loadStudentCourseAttendanceLog(cid) {
     } else {
       if (barEl) {
         barEl.style.width = pct + '%';
-        barEl.style.background = pct >= 85
-          ? 'repeating-linear-gradient(45deg, #10b981, #10b981 10px, #059669 10px, #059669 20px)'
-          : pct >= 75
-          ? 'repeating-linear-gradient(45deg, #f59e0b, #f59e0b 10px, #d97706 10px, #d97706 20px)'
-          : 'repeating-linear-gradient(45deg, #ef4444, #ef4444 10px, #dc2626 10px, #dc2626 20px)';
+        barEl.style.background = pct >= 75 ? 'var(--navy)' : 'var(--blue)';
       }
       if (pctEl) {
         pctEl.textContent = pct.toFixed(2) + '%';
+        pctEl.style.color = pct >= 75 ? 'var(--text-dark)' : 'var(--blue)';
       }
       if (absEl) {
         absEl.textContent = `Absent Hours: ${missed} / ${total}h`;
